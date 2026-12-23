@@ -24,6 +24,7 @@ export function summaryText(d) {
     line('접수번호', d.recvNo) + line('접수일', d.received) + line('전화', d.phone) + line('업무 표시', d.flags.join(', ')) +
     `\n■ 할 일과 일정\n${items.join('\n') || '없음'}\n` + (d.missing.length ? `※ ${d.missing.join(', ')}을(를) 찾지 못했습니다. 공문을 확인하세요.\n` : '') +
     (d.fields.length ? `\n■ 주요 내용\n${d.fields.map(f => `- ${f.k}: ${f.v}`).join('\n')}\n` : '') +
+    (d.links?.length ? `\n■ 링크\n${d.links.map(l => `- ${l.label ? l.label + ': ' : ''}${l.url}`).join('\n')}\n` : '') +
     (d.notes.length ? `\n■ 유의 사항\n${d.notes.map(n => `- ${n}`).join('\n')}\n` : '')).replace(/\n/g, '\r\n');
 }
 
@@ -33,7 +34,7 @@ export async function writeSummary(dest, d) {
   await writeFile(dir, SUMMARY, summaryText(d));
 }
 
-const EMPTY = { sender: '', docNo: '', issued: '', recvNo: '', received: '', phone: '', open: '', flags: [], fields: [], notes: [], items: [], missing: [], text: '' };
+const EMPTY = { sender: '', docNo: '', issued: '', recvNo: '', received: '', phone: '', open: '', flags: [], fields: [], notes: [], links: [], items: [], missing: [], text: '' };
 
 async function readBody(file, ext, today) {
   if (!READABLE.includes(ext)) return { ...EMPTY, status: 'unread' };
@@ -44,11 +45,28 @@ async function readBody(file, ext, today) {
   } catch (e) { console.warn('본문 읽기 실패', e); return { ...EMPTY, status: 'unread' }; }
 }
 
+/** 링크 기능이 생기기 전에 정리한 공문은 저장된 본문에서 링크만 다시 읽는다. */
+async function fillLinks(dest, data, today) {
+  const old = data.docs.filter(d => !d.links);
+  for (const d of old) {
+    d.links = [];
+    const f = d.files.find(x => x.kind === 'body' && READABLE.includes(x.name.split('.').pop().toLowerCase()));
+    if (!f || d.status !== 'ok') continue;
+    try {
+      const file = await (await (await dest.getDirectoryHandle(d.folder)).getFileHandle(f.name)).getFile();
+      d.links = parseDocument(await readPages(file, f.name.split('.').pop().toLowerCase()), today).links;
+      if (d.links.length) await writeSummary(dest, d);
+    } catch (e) { console.warn('링크 다시 읽기 실패', e); }
+  }
+  if (old.length) await saveList(dest, data);
+}
+
 /**
  * @param entries [{name, getFile}]  @param opt {keepNumber, include:Set(공문 형식이 아니어도 넣을 이름), today, onProgress}
  * @returns {{added:number, files:number, others:string[], failed:string[]}}
  */
 export async function organize(dest, data, entries, opt) {
+  await fillLinks(dest, data, opt.today);
   const known = new Set([...data.removed, ...data.docs.flatMap(d => d.files.map(f => f.id))]);
   const groups = new Map(), others = [], failed = [];
   for (const e of entries) {

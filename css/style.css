@@ -29,6 +29,7 @@ section{margin-bottom:36px}section>h2{font-size:20px;font-weight:700;padding-bot
 .what{display:block;width:100%;text-align:left;border:0;padding:0;min-height:0;background:none}
 .what b{display:block;font-weight:650}.what:hover b{text-decoration:underline;text-underline-offset:3px}
 .what span{display:block;font-size:15px}.what .from{color:var(--sub);font-size:14px}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center}.go{display:inline-flex;flex-wrap:wrap;gap:0 8px;padding:7px 12px;border:1px solid var(--trip);border-radius:6px;font-size:15px;text-decoration:none;max-width:100%}.go:hover{background:var(--soft)}.go span{color:var(--sub);overflow-wrap:anywhere;word-break:break-all}
 .hint{color:var(--red);font-size:14px!important}
 .done .what b{text-decoration:line-through;color:var(--sub)}.done .dday{visibility:hidden}
 .tag{display:inline-block;font-style:normal;font-size:13px;font-weight:600;line-height:1.5;padding:0 7px;margin-right:8px;border-radius:4px;color:var(--bg);background:var(--event)}

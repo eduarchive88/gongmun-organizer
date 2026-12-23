@@ -1,4 +1,5 @@
 import { kvGet, kvSet, allowed, ask, loadList, saveList } from './store.js';
+import { cleanUrl } from './parser.js';
 import { organize, listSource, writeSummary, TYPES } from './organize.js';
 
 const $ = s => document.querySelector(s);
@@ -70,16 +71,21 @@ const span = i => (i.date ? `${nice(i.date)}${i.end ? ' ~ ' + nice(i.end) : ''}$
 // 출장은 전날(주말이면 금요일)까지 신청해야 하는 것으로 안내
 function applyBy(s) { let t = utc(s) - 864e5; while ([0, 6].includes(new Date(t).getUTCDay())) t -= 864e5; return new Date(t).toISOString().slice(0, 10); }
 
+// 주소를 그대로 보여 주어 어디로 가는지 알고 누르게 한다
+const linkList = d => (d.links || []).map(l => ({ ...l, url: cleanUrl(l.url) })).filter(l => l.url);
+const linkHtml = (l, short) => `<a class="go" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}"><b>${esc(l.label || '링크 열기')}</b><span>${esc(short ? new URL(l.url).hostname : l.url)}</span></a>`;
+const linksOf = d => { const a = linkList(d); return a.length ? `<div class="links">${a.slice(0, 3).map(l => linkHtml(l, true)).join('')}${a.length > 3 ? `<small>외 ${a.length - 3}개는 공문을 눌러 보세요</small>` : ''}</div>` : ''; };
+
 function row(i) {
   const late = isTodo(i) && !i.done && i.date && daysTo(due(i)) < 0, soon = i.date && !i.done && daysTo(due(i)) >= 0 && daysTo(due(i)) <= 3;
   const extra = i.type === 'trip' && i.date && !i.done && !late ? `출장 신청은 ${nice(applyBy(i.date))}까지` : '';
   return `<li class="item ${i.done ? 'done' : ''} ${late ? 'late' : soon ? 'soon' : ''}">
     ${isTodo(i) ? `<label class="check"><input type="checkbox" data-act="done" data-doc="${esc(i.doc.id)}" data-id="${esc(i.id)}" ${i.done ? 'checked' : ''} ${S.ready ? '' : 'disabled'}><span>${i.type === 'trip' ? '신청함' : '완료'}</span></label>` : '<span class="check"></span>'}
     <span class="dday">${i.date ? dday(due(i)) : '확인'}</span>
-    <button class="what" data-act="doc" data-id="${esc(i.doc.id)}"><b><i class="tag ${esc(i.type)}">${TYPES[i.type]}</i>${esc(i.title)}</b>
+    <div><button class="what" data-act="doc" data-id="${esc(i.doc.id)}"><b><i class="tag ${esc(i.type)}">${TYPES[i.type]}</i>${esc(i.title)}</b>
       <span>${esc(span(i))}${i.place ? ' · ' + esc(i.place) : ''}</span>
       <span class="from">${esc(i.doc.title)}</span>
-      ${extra ? `<span class="hint">${esc(extra)}</span>` : ''}${i.guess ? '<span class="hint">출장 표시는 없지만 참석 일정으로 보입니다. 공문을 확인하세요.</span>' : ''}${i.badDay ? '<span class="hint">공문에 적힌 날짜와 요일이 맞지 않습니다.</span>' : ''}</button></li>`;
+      ${extra ? `<span class="hint">${esc(extra)}</span>` : ''}${i.guess ? '<span class="hint">출장 표시는 없지만 참석 일정으로 보입니다. 공문을 확인하세요.</span>' : ''}${i.badDay ? '<span class="hint">공문에 적힌 날짜와 요일이 맞지 않습니다.</span>' : ''}</button>${i.done ? '' : linksOf(i.doc)}</div></li>`;
 }
 
 function calendar() {
@@ -97,6 +103,9 @@ function calendar() {
     <p class="legend"><i class="submit"></i>제출 <i class="trip"></i>출장 <i class="event"></i>일정</p></section>`;
 }
 
+// 기한이 없어 할 일로 잡히지 않은 링크 공문
+const linkOnly = d => !d.checked && d.status === 'ok' && !d.missing.length && linkList(d).length > 0 && !d.items.some(isTodo);
+
 function todoView() {
   const sort = (a, b) => (due(a) || '').localeCompare(due(b) || '') || (a.time || '').localeCompare(b.time || '');
   const items = allItems(), open = items.filter(i => !i.done);
@@ -108,12 +117,14 @@ function todoView() {
   } else {
     const t = open.filter(i => isTodo(i) && i.date).sort(sort), n = i => daysTo(due(i));
     const check = S.data.docs.filter(d => !d.checked && (d.missing.length || d.status !== 'ok'));
+    const linked = S.data.docs.filter(linkOnly);
     const why = d => (d.status === 'unread' ? '본문을 읽지 못했습니다. 공문을 열어 직접 입력하세요.' : d.status === 'nobody' ? '본문 파일 없이 첨부만 있습니다.' : `${d.missing.join(', ')}을 찾지 못했습니다.`);
     const events = open.filter(i => i.type === 'event' && i.date && daysTo(due(i)) >= 0).sort(sort);
     const done = items.filter(i => i.done).sort((a, b) => sort(b, a));
     left = sec('기한이 지났습니다', t.filter(i => n(i) < 0)) + sec('7일 안에 할 일', t.filter(i => n(i) >= 0 && n(i) <= 7)) + sec('그다음 할 일', t.filter(i => n(i) > 7)) +
       sec('날짜 없는 할 일', open.filter(i => isTodo(i) && !i.date)) +
-      (check.length ? `<section><h2>직접 확인할 공문 <small>${check.length}</small></h2><ul>${check.map(d => `<li class="item"><span class="check"></span><span class="dday">확인</span><button class="what" data-act="doc" data-id="${esc(d.id)}"><b>${esc(d.title)}</b><span>${esc(why(d))}</span></button></li>`).join('')}</ul></section>` : '') +
+      (check.length ? `<section><h2>직접 확인할 공문 <small>${check.length}</small></h2><ul>${check.map(d => `<li class="item"><span class="check"></span><span class="dday">확인</span><div><button class="what" data-act="doc" data-id="${esc(d.id)}"><b>${esc(d.title)}</b><span>${esc(why(d))}</span></button>${linksOf(d)}</div></li>`).join('')}</ul></section>` : '') +
+      (linked.length ? `<section><h2>링크가 있는 공문 <small>${linked.length}</small></h2><ul>${linked.map(d => `<li class="item"><span class="check"></span><span class="dday">링크</span><div><button class="what" data-act="doc" data-id="${esc(d.id)}"><b>${esc(d.title)}</b><span>기한은 찾지 못했습니다.</span></button>${linksOf(d)}</div></li>`).join('')}</ul></section>` : '') +
       sec('참고 일정', events) +
       (done.length ? `<button data-act="toggle-done">${S.showDone ? '완료한 일 숨기기' : `완료한 일 ${done.length}건 보기`}</button>${S.showDone ? sec('완료', done) : ''}` : '');
     if (!left) left = `<p class="empty">${S.data.docs.length ? '남은 할 일이 없습니다.' : '아직 정리한 공문이 없습니다. 받은 폴더에 공문을 내려받고 [새 공문 정리]를 누르거나, 공문 파일을 이 화면에 끌어다 놓으세요.'}</p>`;
@@ -123,7 +134,7 @@ function todoView() {
 
 const docRows = () => {
   const q = S.q.trim().toLowerCase();
-  const list = S.data.docs.filter(d => !q || [d.title, d.sender, d.docNo, d.recvNo, d.text, ...d.files.map(f => f.name)].join(' ').toLowerCase().includes(q))
+  const list = S.data.docs.filter(d => !q || [d.title, d.sender, d.docNo, d.recvNo, d.text, ...(d.links || []).map(l => l.url), ...d.files.map(f => f.name)].join(' ').toLowerCase().includes(q))
     .sort((a, b) => (b.received || b.issued || b.addedAt).localeCompare(a.received || a.issued || a.addedAt));
   return list.map(d => `<tr><td data-l="제목"><button class="link strong" data-act="doc" data-id="${esc(d.id)}">${esc(d.title)}</button></td>
     <td data-l="보낸 곳">${esc(d.sender)}</td><td data-l="공문번호">${esc(d.docNo || '-')}<small>${esc(d.issued ? `시행 ${d.issued}` : '')}</small></td>
@@ -175,6 +186,8 @@ function renderDoc() {
     ${d.status !== 'ok' && !d.checked ? `<p class="hint">${d.status === 'nobody' ? '본문 파일이 없습니다.' : '본문 글자를 읽지 못했습니다(스캔본이나 hwp 형식).'} <button data-act="checked">확인했음</button></p>` : ''}
     <ul class="ditems">${d.items.map(i => (S.edit === i.id ? `<li>${form(i)}</li>` : `<li><i class="tag ${esc(i.type)}">${TYPES[i.type]}</i><div><b>${esc(i.title)}</b><span>${esc(span(i))}${i.place ? ' · ' + esc(i.place) : ''}${i.done ? ' · 완료' : ''}</span>${i.source ? `<q>${esc(i.source)}</q>` : ''}</div><button data-act="edit" data-id="${esc(i.id)}">고치기</button></li>`)).join('') || '<li>찾은 일정이 없습니다.</li>'}</ul>
     ${S.edit === 'new' ? form({ type: 'submit', title: '', date: '', end: '', time: '', place: '' }) : '<button data-act="edit" data-id="new">할 일 추가</button>'}
+    ${linkOnly(d) ? '<p class="note">기한이 없는 링크 공문입니다. <button data-act="checked">확인했음</button></p>' : ''}
+    ${linkList(d).length ? `<h3>링크</h3><div class="links">${linkList(d).map(l => linkHtml(l)).join('')}</div>` : ''}
     <h3>파일</h3><ul class="files">${d.files.map(f => `<li><button class="link" data-act="file" data-id="${esc(d.id)}" data-v="${esc(f.name)}">${esc(f.name)}</button><small>${f.kind === 'body' ? '본문' : '첨부'}</small></li>`).join('')}</ul>
     <h3>문서 정보</h3><dl>${meta.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
     ${d.fields.length ? `<h3>주요 내용</h3><dl>${d.fields.map(f => `<dt>${esc(f.k)}</dt><dd>${esc(f.v)}</dd>`).join('')}</dl>` : ''}

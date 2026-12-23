@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFileName, stripCopyMark, safeName, findDates, parseDocument } from '../js/parser.js';
+import { parseFileName, stripCopyMark, safeName, findDates, parseDocument, cleanUrl } from '../js/parser.js';
 
 // 예시 공문은 모두 지어낸 내용이다. 한 줄 = 문자열 또는 [[x, 글자], …]
 const doc = rows => [rows.map((r, i) => (typeof r === 'string' ? [[60, r]] : r)
@@ -78,4 +78,17 @@ test('문장에서 제출할 자료 이름을 찾는다', () => {
   const name = s => parse(['제목 연수 안내', s, ...FOOT]).items[0].title;
   assert.equal(name('2. 참석자 명단을 2026. 5. 8.(금)까지 제출하여 주시기 바랍니다.'), '참석자 명단 제출');
   assert.equal(name('2. 2026. 5. 8.(금)까지 참석자 명단을 제출하여 주시기 바랍니다.'), '참석자 명단 제출');
+});
+
+test('본문 링크', () => {
+  const r = parse(['제목 설문 참여 안내', '가. 설문 링크: https://forms.gle/AbC123 (5분 소요)', '나. 신청(www.example.com/a_(b)).에서', '다. naver.me/xYz1으로 접속',
+    '문의: hong@example.com / 3.5점 / 2026.5.8', ...FOOT, '전화 031-555-0100 /전송 / http://www.example.go.kr']);
+  assert.deepEqual(r.links, [{ url: 'https://forms.gle/AbC123', label: '설문 링크' }, { url: 'https://www.example.com/a_(b)', label: '신청' }, { url: 'https://naver.me/xYz1', label: '' }]);
+  assert.equal(cleanUrl('javascript:alert(1)'), '');
+});
+
+test('글자에 걸린 링크와 줄바꿈된 주소', () => {
+  const pages = doc(['제목 설문 안내', '가. 여기를 눌러 응답', '나. 주소 https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaa', 'bbb/ccc 로 접속', ...FOOT]);
+  pages[0].links = [{ url: 'https://forms.gle/Hid', y: 778 }, { url: 'https://example.go.kr/', y: 700 }];
+  assert.deepEqual(parseDocument(pages, '2026-05-01').links.map(l => l.url), ['https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaabbb/ccc', 'https://forms.gle/Hid']);
 });

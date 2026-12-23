@@ -133,13 +133,56 @@ export function findDates(text, base) {
   return out;
 }
 
+/* ---------- 링크 ---------- */
+
+const URLS = /(?<![\w@.\-\/])(?:https?:\/\/|www\.|(?=(?:[a-z0-9-]+\.)+(?:kr|com|net|org|gle|ly|me|io|gg|us|do|app|page|site|link|be|ai|co)\/[!-~]))[!-;=?-~]+/gi;
+
+/** http(s) 주소만 돌려준다. 그 밖(javascript: 등)은 빈 문자열 */
+export function cleanUrl(raw) {
+  let u = String(raw).trim().replace(/[.,;:!'"]+$/, '');
+  for (const [o, c] of ['()', '[]', '{}']) while (u.endsWith(c) && u.split(c).length > u.split(o).length) u = u.slice(0, -1).replace(/[.,;:!'"]+$/, '');
+  if (!/^[a-z][a-z0-9+.\-]*:/i.test(u)) u = 'https://' + u;
+  try { const p = new URL(u); return /^https?:$/.test(p.protocol) && p.hostname.includes('.') ? p.href : ''; } catch { return ''; }
+}
+
+/** 본문 줄의 주소와 문서에 심어진 링크(extra: [{page,y,url}])를 모은다. */
+function findLinks(lines, extra) {
+  const edge = Math.max(0, ...lines.map(l => { const s = l.segs.at(-1); return s.x + s.w; }));
+  const found = [];
+  const add = (raw, label, sure) => {
+    const url = cleanUrl(raw);
+    if (!url) return;
+    const same = found.find(f => f.url === url || (sure && !f.sure && url.startsWith(f.url)));
+    if (same) { if (sure) Object.assign(same, { url, sure }); return; }
+    found.push({ url, label: label.replace(OUTLINE, '').replace(/[\s:：(（\[<→▶-]+$/, '').trim().slice(0, 60), sure });
+  };
+  lines.forEach((L, i) => {
+    for (const seg of L.segs) for (const m of seg.t.matchAll(URLS)) {
+      let raw = m[0];
+      // 오른쪽 끝에서 잘린 주소는 다음 줄과 잇는다
+      const next = lines[i + 1];
+      if (m.index + raw.length === seg.t.length && edge - (seg.x + seg.w) < L.h * 1.2 && next?.page === L.page && next.segs.length === 1) {
+        const more = next.t.match(/^[!-;=?-~]+/)?.[0] || '';
+        if (more && !OUTLINE.test(next.t) && !/^https?:/i.test(more)) raw += more;
+      }
+      const before = seg.t.slice(0, m.index);
+      add(raw, before.trim() ? before : (lines[i - 1]?.t || ''), false);
+    }
+  });
+  for (const x of extra) {
+    const L = lines.filter(l => l.page === x.page).sort((a, b) => Math.abs(a.y - x.y) - Math.abs(b.y - x.y))[0];
+    if (L && Math.abs(L.y - x.y) <= L.h * 1.5) add(x.url, L.t.replace(URLS, ''), true);
+  }
+  return found.map(({ url, label }) => ({ url, label }));
+}
+
 /* ---------- 본문 ---------- */
 
 const FLAG_NAMES = ['제출', '출장', '자료집계', '자체계획수립', '위원회심의', '교육과정반영', '자체연수', '의견조사'];
 const OUTLINE = /^(?:\d{1,2}[.)]|[가-하][.)]|[(（](?:\d{1,2}|[가-하])[)）]|[①-⑳]|[-–•·○◦ㅇ□■※*▶])\s*/;
 const REF_LINE = /^(?:\d{1,2}\.\s*)?(?:관\s*련|근\s*거)\s*(?:[:：]|$|근거)/;
 const DUE = /기한|마감|까지|이내/;
-const ASK = /제출|신청|회신|등록|접수|모집|응모|입력|보고|응답/;
+const ASK = /제출|신청|회신|등록|접수|모집|응모|입력|보고|응답|참여/;
 const WHEN = /일시|일자|날짜|일정|기간|개최|시간/;
 const SPAN = /(운영|사업|적용|교육|연수|활동|전시|행사|근무|계약)기간/;
 const ONLINE = /온라인|비대면|원격|줌|zoom|유튜브|youtube|웨비나|화상/i;
@@ -274,7 +317,7 @@ export function parseDocument(pages, today) {
       let name;
       if (cell) name = cell;
       else if (type === 'submit') {
-        const verb = (ctx + seg.t).match(/제출|회신|신청|등록|입력|응답|보고|집행/)?.[0] || '마감';
+        const verb = (ctx + seg.t).match(/제출|회신|신청|등록|입력|응답|참여|보고|집행/)?.[0] || '마감';
         // "참석자 명단을 5. 8.까지 제출" / "5. 8.까지 참석자 명단을 제출"
         const obj = seg.t.slice(0, d.start).replace(OUTLINE, '').match(/(?:^|[,.]\s*)([^,.:：]{2,30})[을를]\s*$/)?.[1] ||
           seg.t.slice(d.stop).match(/^\s*(?:\d{1,2}:\d{2}\s*)?까지\s+([^,.:：]{2,30}?)[을를]\s*(?:제출|회신|입력|등록)/)?.[1];
@@ -306,6 +349,7 @@ export function parseDocument(pages, today) {
     title, sender: senderLine?.t || '', docNo: issued.no, issued: issued.date, recvNo: received.no, received: received.date,
     phone: all.match(/전화\s*(0\d{1,2}[-)]\s*\d{3,4}-\d{4})/)?.[1] || '',
     open: all.match(/\/\s*((?:비공개|부분\s*공개|대국민\s*공개|공개)\s*(?:\([\d,\s]+\))?)/)?.[1] || '',
+    links: findLinks([...body, ...attachText], pages.flatMap((p, page) => (p.links || []).map(l => ({ ...l, page })))),
     flags, fields, notes, items: kept, missing,
     text: [...body, ...attachText].map(l => l.t).join('\n'),
     readable: nospace(all).length > 30,
