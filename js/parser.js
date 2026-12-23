@@ -668,6 +668,22 @@ export const usefulAttachment = name => !NOT_PLAN.test(name) && (!FORM.test(name
 /** 본문만으로 모자란 공문인지: 날짜를 못 찾았거나, 할 일이 없거나, 시각이 빠졌거나, 요일이 틀렸을 때 */
 export const needsAttachment = r => r.missing.length > 0 || !r.items.some(i => i.type !== 'event') || r.items.some(i => i.type !== 'event' && i.date && (i.badDay || !i.time));
 
+/** 사람마다 날짜가 다른 명단에 내 이름이 있으면 다른 사람의 줄은 뺀다. 내 이름이 없으면 그대로 둔다. */
+export const onlyMine = (items, name) => {
+  const me = (name || '').replace(/\s+/g, ''), row = i => (i.source || '').match(/^([^:：]+? - [^:：]+)[:：]/)?.[1] || '';
+  if (!/^[가-힣A-Za-z]{2,}$/.test(me)) return items;
+  const re = new RegExp(`(?:^|[^가-힣A-Za-z])${[...me].join('\\s*')}(?![가-힣A-Za-z])`), my = i => re.test(row(i));
+  return items.some(my) ? items.filter(i => i.type === 'event' || i.mine || !row(i) || my(i)) : items;
+};
+
+/** 표에 적힐 만한 학교 이름: 예시여자고등학교 → 예시여자고, 예시여고 */
+const schoolNames = school => {
+  if (!/^[가-힣A-Za-z0-9]{2,}(?:학교|유치원)$/.test(school)) return [];
+  const a = school.replace(/(초등|중|고등)학교$/, (_, k) => k[0]);
+  const b = a.replace(/(여자|공업|상업|농업|외국어|예술|체육)(?=[중고]$)/, k => k[0]).replace(/사범대학(?:교)?(?:부설|부속)/, '사대부');
+  return [...new Set([school, a, b])];
+};
+
 const ATT_LABEL = /^[^가-힣A-Za-z0-9(（\[【<]*(?:(?:\d{1,2}|[가-하])[.)]\s*)?[(（\[【<]?\s*([가-힣][가-힣\s·]{1,16}?)\s*[)）\]】>]?\s*[:：]?\s*(?=[~∼〜～'‘’"“(（]?\s*\d)/;
 const ATT_SUBMIT = /^(?:참가|참석|참여|수강|연수|추가|서류|온라인|원서|지원|신청서?|접수|제출|모집|설문|조사|의견|응답|등록|입력|회신|응모|공모|자료|결과|수요조사|및)*(?:신청|접수|제출|모집|지원|설문|조사|응답|참여|등록|입력|회신|응모|공모|수렴)(?:기간|기한|마감일?|일정|일시|일자|일)$/;
 const ATT_WHEN = /^(?:연수|교육|행사|운영|개최|출장|회의|협의회|강의)?(?:일시|기간|일정|일자)$/;
@@ -678,7 +694,7 @@ const ATT_WHEN = /^(?:연수|교육|행사|운영|개최|출장|회의|협의회
  */
 export function fillFromAttachments(r, atts, school, today) {
   const due = i => i.end || i.date, needTrip = r.missing.includes('출장 날짜'), empty = !r.items.length, found = [];
-  const short = school.replace(/(초등|중|고등)학교$/, (_, k) => k[0]), mine = t => school.length > 3 && (t.includes(school) || new RegExp(`(?:^|[^가-힣])${short}(?![가-힣])`).test(t));
+  const names = schoolNames(school), mine = t => names.some(n => new RegExp(`(?:^|[^가-힣])${n}(?![가-힣])`).test(t));
   for (const a of atts) {
     const p = parseDocument(a.pages, r.issued || today, { title: r.title });
     for (const i of p.items) if (i.date) found.push({ ...i, from: a.name, label: found.some(o => o.from === a.name && o.source === i.source) ? '' : nospace(i.source.match(ATT_LABEL)?.[1] || '') }); // 한 줄에 날짜가 여럿이면 이름 바로 뒤의 것만

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFileName, stripCopyMark, safeName, findDates, parseDocument, cleanUrl, fillFromAttachments, needsAttachment, usefulAttachment } from '../js/parser.js';
+import { parseFileName, stripCopyMark, safeName, findDates, parseDocument, cleanUrl, fillFromAttachments, needsAttachment, usefulAttachment, onlyMine } from '../js/parser.js';
 
 // 예시 공문은 모두 지어낸 내용이다. 한 줄 = 문자열 또는 [[x, 글자], …]
 const doc = rows => [rows.map((r, i) => (typeof r === 'string' ? [[60, r]] : r)
@@ -271,4 +271,18 @@ test('첨부를 볼 공문과 볼 만한 첨부', () => {
   assert.equal(needsAttachment(parse(['제목 자료 제출', '가. 제출 기한: 2026. 5. 13.(수) 17:00', ...FOOT])), false);
   assert.equal(needsAttachment(parse(['제목 자료 안내', '1. 붙임을 참고하시기 바랍니다.', ...FOOT])), true);
   assert.deepEqual(['연수 운영 계획', '계획 및 신청서', '신청서', '예시 조례 일부개정조례', '학교평가 보고서'].map(usefulAttachment), [true, true, false, false, false]);
+});
+
+test('어느 학교든 줄여 적은 이름까지 알아본다', () => {
+  for (const [school, cell] of [['보람초등학교', '보람초'], ['한빛중학교', '한빛중학교'], ['한빛여자고등학교', '한빛여고'], ['새솔공업고등학교', '새솔공고'], ['새솔외국어고등학교', '새솔외고'], ['새솔과학고등학교', '새솔과학고'], ['새솔유치원', '새솔유치원']]) {
+    const pages = tablePage(['일정'], [['소속교', '교사명', '일시'], [`큰${cell}`, '김하나', '5. 19.(화) 09:00'], [cell, '이두리', '5. 20.(수) 14:00']]);
+    assert.deepEqual(fill(['제목 [출장] 연수 안내', '1. 출장 처리 바랍니다.'], pages, school).items.map(i => i.date), ['2026-05-20'], cell);
+  }
+});
+
+test('명단에 내 이름이 있으면 내 줄만, 없으면 모두', () => {
+  const it = (source, type = 'trip') => ({ type, source }), l = [it('예시고 - 이두리 - 영어: 5. 20.'), it('예시고 - 박세찬 - 과학: 5. 21.'), it('1. 신청 기한: 5. 13.', 'submit')];
+  assert.deepEqual(onlyMine(l, '이두리'), [l[0], l[2]]);
+  assert.deepEqual(onlyMine(l, '이 두리'), [l[0], l[2]]);
+  for (const n of ['', '이두', '최없음', '.*']) assert.deepEqual(onlyMine(l, n), l, n);
 });

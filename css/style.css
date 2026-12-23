@@ -13,13 +13,13 @@ input:not([type=checkbox]),select{width:100%;min-height:42px;padding:6px 10px;bo
 input[type=checkbox]{width:20px;height:20px;accent-color:var(--seal);flex:none}
 small{font-size:14px;color:var(--sub);font-weight:400}
 a{color:var(--trip)}
-.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding:14px max(20px,calc(50vw - 600px));border-bottom:2px solid var(--ink)}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding:14px max(20px,calc(50vw - 920px));border-bottom:2px solid var(--ink)}
 .top h1{font-size:22px;font-weight:800;letter-spacing:-.02em}
 .top nav{display:flex;gap:4px}.top nav button{border:0;padding:6px 10px;font-weight:600;color:var(--sub)}
 .top nav [aria-current=page]{color:var(--ink);box-shadow:inset 0 -3px var(--seal);border-radius:0}
 .tools{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
-#status{padding:8px max(20px,calc(50vw - 600px));color:var(--sub);font-size:15px;min-height:39px}#status.bad{color:var(--red);font-weight:600}
-main{padding:8px max(20px,calc(50vw - 600px)) 64px}
+#status{padding:8px max(20px,calc(50vw - 920px));color:var(--sub);font-size:15px;min-height:39px}#status.bad{color:var(--red);font-weight:600}
+main{padding:8px max(20px,calc(50vw - 920px)) 64px}
 
 section{margin-bottom:36px}section>h2{font-size:20px;font-weight:700;padding-bottom:8px;border-bottom:1px solid var(--ink)}
 .item{display:grid;grid-template-columns:92px minmax(0,1fr);column-gap:8px;align-items:start;border-bottom:1px solid var(--line);padding:18px 0}
@@ -35,7 +35,6 @@ section{margin-bottom:36px}section>h2{font-size:20px;font-weight:700;padding-bot
 .done .name{text-decoration:line-through;color:var(--sub)}
 .tag{display:inline-block;font-style:normal;font-size:13px;font-weight:600;line-height:1.5;padding:0 7px;margin-right:8px;border-radius:4px;color:var(--bg);background:var(--event)}
 .tag.submit{background:var(--red)}.tag.trip{background:var(--trip)}
-#list{max-width:920px;scroll-margin-top:12px}
 .cal-head{display:flex;justify-content:center;align-items:center;gap:16px;margin-bottom:10px}.cal-head h2{font-size:22px;min-width:7em;text-align:center}
 .grid{display:grid;grid-template-columns:minmax(0,.8fr) repeat(5,minmax(0,1fr)) minmax(0,.8fr)}.week{font-size:14px;color:var(--sub);text-align:center;padding-bottom:6px}.week span:first-child{color:var(--red)}
 .days{border:solid var(--line);border-width:1px 0 0 1px}.day{min-height:104px;padding:4px;border:solid var(--line);border-width:0 1px 1px 0;display:flex;flex-direction:column;gap:3px;cursor:pointer}.day:hover{background:var(--soft)}
@@ -66,7 +65,7 @@ pre{white-space:pre-wrap;font:15px/1.7 inherit;font-family:inherit;background:va
 @media(max-width:700px){.day{min-height:56px;padding:3px}.date{padding:0 3px}.date{white-space:nowrap}.date span{display:none}.out .date{font-size:12px}.chip{height:5px;padding:0;background:var(--c);pointer-events:none}.chip span,.plus{display:none}}
 @media(max-width:600px){.item{grid-template-columns:minmax(0,1fr)}.check{grid-template-columns:20px minmax(0,1fr)}.when{grid-column:2;text-align:left}.folders,.edit{grid-template-columns:minmax(0,1fr)}.setup h2{font-size:26px}.tools{margin-left:0}
 thead{display:none}tr{display:grid;padding:10px 0;border-bottom:1px solid var(--line)}td,td:first-child{border:0;padding:2px 0;width:auto}td small{display:inline;margin-left:8px}td:nth-child(n+2):nth-child(-n+4)::before{content:attr(data-l) " ";color:var(--sub)}}
-.setup{max-width:900px}.safe{color:var(--sub);margin-top:16px}
+.setup{max-width:900px;margin-inline:auto}.safe{color:var(--sub);margin-top:16px}
 .flow{display:grid;grid-template-columns:minmax(0,1fr) 48px minmax(0,1fr);align-items:stretch;margin:24px 0 8px}
 .flow section{margin:0;background:var(--soft);border-radius:10px;padding:20px;display:flex;flex-direction:column;gap:10px}.flow h3{margin:0;font-size:20px;display:flex;gap:10px;align-items:center}.flow p{margin:0 0 4px;color:var(--sub)}
 .flow h3 svg{width:28px;flex:none}.from h3 svg{color:var(--event)}.to h3 svg,.tree svg{color:var(--seal)}
@@ -99,3 +98,20 @@ footer{border-top:1px solid var(--line);margin-top:28px;padding-top:18px;font-si
 .band .flow{margin:0}.band .flow section,.band .steps li,.band .ask{background:var(--bg)}.band .tree{background:var(--soft)}
 .band>:last-child{margin-bottom:0}.band .note{color:var(--sub)}
 @media(max-width:600px){dialog{padding:16px}.band{padding:16px 14px}}
+.myname{display:flex;gap:8px;align-items:center}.myname label{flex:none;font-weight:600}.myname input{max-width:220px}
+[hidden]{display:none!important}
+.dayhead{display:flex;justify-content:space-between;align-items:center;gap:4px;flex:none}.dayhead .plus{align-self:auto;white-space:nowrap}.chip{flex:none}
+.dayname{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding-bottom:8px;border-bottom:1px solid var(--ink)}.dayname h2{font-size:20px}
+#list{container-type:inline-size;outline:0}.oneday .dday{display:none}#list .empty{padding:18px 0;font-size:16px}
+@container (max-width:600px){.item{grid-template-columns:minmax(0,1fr)}.check{grid-template-columns:20px minmax(0,1fr)}.when{grid-column:2;text-align:left}}
+.board{display:grid;gap:24px}.board .cal{order:-1;margin:0}
+/* 넓은 창: 왼쪽 할 일, 오른쪽 달력. 창 높이에 맞춰 달력이 한눈에 들어온다 */
+@media(min-width:1000px) and (min-height:540px){
+body.panes{height:100dvh;display:flex;flex-direction:column;overflow:hidden}.panes .top{padding-block:8px;flex:none}.panes #status{padding-block:4px;min-height:32px;flex:none}
+.panes main{flex:1;min-height:0;display:flex;flex-direction:column;padding-block:4px 14px}.panes .banner{flex:none;margin-bottom:10px}
+.board{flex:1;min-height:0;grid-template:minmax(0,1fr)/clamp(320px,26vw,440px) minmax(0,1fr)}
+.board #list{overflow-y:auto;padding-right:14px;scrollbar-gutter:stable}.board .cal{order:0;min-height:0;display:flex;flex-direction:column}
+.cal-head{margin-bottom:4px}.cal-head button{min-height:34px;padding:2px 12px}.week{padding-bottom:3px}
+.days{flex:1;min-height:0;grid-auto-rows:minmax(0,1fr)}.day{min-height:0;overflow:hidden;gap:2px;padding:2px 4px}.date{min-height:20px;font-size:14px}.plus{min-height:20px;font-size:12px}
+.tight .chip{padding:1px 6px}.tight .chip span{-webkit-line-clamp:1;word-break:break-all}
+}
