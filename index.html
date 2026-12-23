@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'self' blob:; object-src 'self' blob:; base-uri 'none'; form-action 'none'">
+<title>공문 정리함</title>
+<meta name="description" content="받은 공문을 공문별 폴더로 정리하고 제출 기한과 출장을 모아 보여 줍니다. 파일은 내 컴퓨터 밖으로 나가지 않습니다.">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top">
+  <h1>공문 정리함</h1>
+  <nav aria-label="보기">
+    <button id="tab-todo" data-act="tab" data-v="todo">할 일</button>
+    <button id="tab-docs" data-act="tab" data-v="docs">공문함</button>
+  </nav>
+  <div class="tools">
+    <button id="add-files" data-act="pick-files">파일 추가</button>
+    <button id="scan" class="primary" data-act="scan">새 공문 정리</button>
+    <button id="settings" data-act="settings">설정</button>
+  </div>
+</header>
+<p id="status" role="status"></p>
+<main id="main"></main>
+<dialog id="dlg" aria-label="상세"></dialog>
+<div id="drop" hidden>여기에 놓으면 공문별로 정리합니다</div>
+<input id="file-input" type="file" multiple hidden>
+<noscript>자바스크립트를 켜야 사용할 수 있습니다.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
