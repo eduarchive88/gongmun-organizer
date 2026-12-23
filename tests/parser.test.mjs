@@ -11,7 +11,7 @@ const pick = (r, t) => r.items.filter(i => i.type === t);
 
 test('파일 이름에서 문서번호를 뗀다', () => {
   const p = parseFileName('(가나고등학교-4462 (본문) 예시교육청 교육과) [제출] 계획(안) 알림 (1).pdf');
-  assert.deepEqual(p, { key: '가나고등학교-4462', kind: 'body', sender: '예시교육청 교육과', title: '[제출] 계획(안) 알림', ext: 'pdf' });
+  assert.deepEqual(p, { key: '가나고등학교-4462', mark: '본문', kind: 'body', sender: '예시교육청 교육과', title: '[제출] 계획(안) 알림', ext: 'pdf' });
   assert.equal(parseFileName('(가나고등학교-4462 (첨부) 예시교육청 교육과) 서식.hwpx').kind, 'attach');
   assert.equal(parseFileName('보고서.pdf'), null);
   assert.equal(parseFileName('(최종) 보고서.pdf'), null);
@@ -91,4 +91,14 @@ test('글자에 걸린 링크와 줄바꿈된 주소', () => {
   const pages = doc(['제목 설문 안내', '가. 여기를 눌러 응답', '나. 주소 https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaa', 'bbb/ccc 로 접속', ...FOOT]);
   pages[0].links = [{ url: 'https://forms.gle/Hid', y: 778 }, { url: 'https://example.go.kr/', y: 700 }];
   assert.deepEqual(parseDocument(pages, '2026-05-01').links.map(l => l.url), ['https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaabbb/ccc', 'https://forms.gle/Hid']);
+});
+
+test('K-에듀파인의 세 가지 저장 형식', () => {
+  const f = n => { const p = parseFileName(n); return p && [p.key, p.mark, p.kind, p.sender, p.title]; };
+  assert.deepEqual(f('(테스트과-100 (본문)) 제목.pdf'), ['테스트과-100', '본문', 'body', '', '제목']);
+  assert.deepEqual(f('(테스트과-100 (본문) 발신부서명) 제목(안).pdf'), ['테스트과-100', '본문', 'body', '발신부서명', '제목(안)']);
+  assert.deepEqual(f('제목(안) [테스트과-100 (본문)].pdf'), ['테스트과-100', '본문', 'body', '', '제목(안)']);
+  assert.deepEqual(f('예시교육청 교육과_제목 [테스트과-100 (첨부)].hwp'), ['테스트과-100', '첨부', 'attach', '예시교육청 교육과', '제목']);
+  assert.deepEqual(f('[제출] 제목 (테스트과-100 (본문)).pdf'), ['테스트과-100', '본문', 'body', '', '[제출] 제목']);
+  assert.equal(f('회의 결과 (3학년-2 (수정)).pdf'), null);
 });

@@ -1,4 +1,4 @@
-// 공문 파일을 문서번호별로 묶어 정리 폴더로 복사한다. 원본은 건드리지 않는다.
+// 공문 파일을 문서번호별로 묶어 저장할 폴더로 복사한다. 원본은 건드리지 않는다.
 import { parseFileName, parseDocument, safeName, stripCopyMark } from './parser.js';
 import { readPages, READABLE } from './reader.js';
 import { freeName, writeFile, saveList } from './store.js';
@@ -7,7 +7,7 @@ export const TYPES = { submit: '제출', trip: '출장', event: '일정' };
 export const SUMMARY = '할일 요약.txt';
 const idOf = (name, size) => `${stripCopyMark(name.normalize('NFC'))}|${size}`;
 
-/** 받은 폴더(하위 폴더 2단계까지)의 파일. 정리 폴더가 안에 있으면 건너뛴다. */
+/** 가져올 폴더(하위 폴더 2단계까지)의 파일. 저장할 폴더가 안에 있으면 건너뛴다. */
 export async function listSource(src, dest, depth = 0, out = []) {
   for await (const h of src.values()) {
     if (h.kind === 'file') {
@@ -110,7 +110,7 @@ export async function organize(dest, data, entries, opt) {
     } catch (e) { console.warn(e); failed.push(...list.map(f => f.orig)); continue; }
     for (const f of list) {
       try {
-        const base = opt.keepNumber ? f.orig.slice(0, f.ext ? -f.ext.length - 1 : undefined) : f.title;
+        const base = opt.keepNumber ? f.orig.slice(0, f.ext ? -f.ext.length - 1 : undefined) : (f.mark ? `(${f.mark}) ` : '') + f.title;
         const name = await freeName(folder, safeName(base, 100) + (f.ext ? '.' + f.ext : ''));
         await writeFile(folder, name, f.file);
         saved.push({ id: f.id, name, orig: f.orig, kind: f.kind });

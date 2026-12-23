@@ -16,6 +16,15 @@ function makeIso(y, m, d) {
 /** 같은 파일을 다시 받을 때 붙는 " (1)"을 뗀다. */
 export const stripCopyMark = name => name.replace(/\s\(\d{1,2}\)(?=\.[^.]+$)/, '');
 
+/** K-에듀파인의 다른 저장 형식: "제목 [문서번호 (본문)]", "제목 (문서번호 (본문))", 앞에 "발신부서명_"이 붙기도 한다. */
+function parseTail(base, ext) {
+  const m = base.match(/^(.+?)\s*[[(]\s*([^[\]()]+?-\s*\d+)\s*\((본문|첨부[^()]*|시행문|문서정보)\)\s*([^[\]()]*)[\])]$/);
+  if (!m) return null;
+  const dept = m[1].match(/^([^_]{2,30}(?:청|과|실|원|부|교|센터|담당|단|국|관))_(.+)$/);
+  const mark = nospace(m[3]);
+  return { key: nospace(m[2]), mark, kind: mark === '본문' ? 'body' : 'attach', sender: (m[4] || dept?.[1] || '').trim(), title: (dept ? dept[2] : m[1]).trim(), ext };
+}
+
 /**
  * "(○○고등학교-4462 (본문) 경기도교육청 교육역량과) [제출] 제목.pdf" 를 나눈다.
  * 형식이 아니면 null.
@@ -25,6 +34,8 @@ export function parseFileName(raw) {
   const dot = name.lastIndexOf('.');
   const base = dot > 0 ? name.slice(0, dot) : name;
   const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+  const tail = parseTail(base, ext);
+  if (tail) return tail;
   if (base[0] !== '(') return null;
   let depth = 0, end = -1;
   for (let i = 0; i < base.length; i++) {
@@ -37,6 +48,7 @@ export function parseFileName(raw) {
   const mark = nospace(m[2] || '');
   return {
     key: nospace(m[1]),
+    mark, // 파일 이름에 남길 구분: 본문, 첨부 등
     kind: !mark || mark.includes('본문') ? 'body' : 'attach',
     sender: m[3].trim(),
     title: base.slice(end + 1).trim() || base,

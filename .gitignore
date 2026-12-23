@@ -1,5 +1,20 @@
-node_modules/
+# 공개 저장소다. 실제 공문이 섞여 올라가지 않도록 프로그램 파일만 허용한다.
+/*
+!/.gitattributes
+!/.gitignore
+!/.nojekyll
+!/README.md
+!/index.html
+!/icon.svg
+!/package.json
+!/css/
+!/helper/
+!/js/
+!/tests/
+!/vendor/
 *.pdf
 *.hwp
 *.hwpx
+*.xls*
 공문목록.json
+할일 요약.txt

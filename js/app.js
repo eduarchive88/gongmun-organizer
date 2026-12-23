@@ -1,4 +1,4 @@
-import { kvGet, kvSet, allowed, ask, loadList, saveList } from './store.js';
+import { kvGet, kvSet, kvClear, allowed, ask, loadList, saveList } from './store.js';
 import { cleanUrl } from './parser.js';
 import { organize, listSource, writeSummary, TYPES } from './organize.js';
 
@@ -14,13 +14,16 @@ const nice = s => (s ? `${+s.slice(0, 4) === new Date().getFullYear() ? '' : s.s
 const supported = 'showDirectoryPicker' in window;
 
 const S = { src: null, dest: null, data: { docs: [], removed: [] }, ready: false, srcReady: false, tab: 'todo', q: '', showDone: false,
-  month: today().slice(0, 7), day: '', others: [], keepNumber: localStorage.keepNumber === '1', helper: localStorage.helper === '1', docId: null, edit: null };
+  month: today().slice(0, 7), day: '', others: [], set: { started: false, keepNumber: false, opener: false }, docId: null, edit: null, opened: false };
 
 /* ---------- 상태 ---------- */
 const say = (msg, bad) => { const p = $('#status'); p.textContent = msg; p.className = bad ? 'bad' : ''; };
 const fail = e => { if (e?.name !== 'AbortError') { console.error(e); say(e?.message || '문제가 생겼습니다.', true); } };
 // 여러 탭에서 동시에 목록을 고치지 않도록 한 번에 하나씩
 const locked = fn => navigator.locks.request('gongmun-list', fn);
+
+// 같은 github.io 주소의 다른 앱과 섞이지 않게 localStorage 대신 전용 저장소를 쓴다
+const saveSet = async part => { Object.assign(S.set, part); await kvSet('settings', S.set); };
 
 async function connect() {
   S.ready = await allowed(S.dest, 'readwrite');
@@ -32,13 +35,13 @@ async function connect() {
 let busy = false;
 async function run(getEntries, include) {
   if (busy) return;
-  if (!S.ready) { say('먼저 정리 폴더를 연결하세요.', true); return; }
+  if (!S.ready) { say('먼저 저장할 폴더를 연결하세요.', true); return; }
   busy = true; $('#scan').disabled = true; say('공문을 확인하는 중입니다.');
   try {
     await locked(async () => {
       const entries = await getEntries();
       S.data = await loadList(S.dest);
-      const r = await organize(S.dest, S.data, entries, { keepNumber: S.keepNumber, include, today: today(),
+      const r = await organize(S.dest, S.data, entries, { keepNumber: S.set.keepNumber, include, today: today(),
         onProgress: (i, n) => say(`공문 정리 중 ${i}/${n}`) });
       S.others = include ? S.others.filter(n => !include.has(n)) : r.others;
       const t = new Date();
@@ -127,7 +130,7 @@ function todoView() {
       (linked.length ? `<section><h2>링크가 있는 공문 <small>${linked.length}</small></h2><ul>${linked.map(d => `<li class="item"><span class="check"></span><span class="dday">링크</span><div><button class="what" data-act="doc" data-id="${esc(d.id)}"><b>${esc(d.title)}</b><span>기한은 찾지 못했습니다.</span></button>${linksOf(d)}</div></li>`).join('')}</ul></section>` : '') +
       sec('참고 일정', events) +
       (done.length ? `<button data-act="toggle-done">${S.showDone ? '완료한 일 숨기기' : `완료한 일 ${done.length}건 보기`}</button>${S.showDone ? sec('완료', done) : ''}` : '');
-    if (!left) left = `<p class="empty">${S.data.docs.length ? '남은 할 일이 없습니다.' : '아직 정리한 공문이 없습니다. 받은 폴더에 공문을 내려받고 [새 공문 정리]를 누르거나, 공문 파일을 이 화면에 끌어다 놓으세요.'}</p>`;
+    if (!left) left = S.data.docs.length ? '<p class="empty">남은 할 일이 없습니다.</p>' : `<section><h2>아직 정리한 공문이 없습니다</h2><p class="note">K-에듀파인에서 이렇게 내려받으면 여기에 정리됩니다.</p>${guideBox()}</section>`;
   }
   return `<div class="split"><div>${left}</div>${calendar()}</div>`;
 }
@@ -144,21 +147,61 @@ const docRows = () => {
 const docsView = () => `<div class="search"><label for="q">공문 찾기</label><input id="q" type="search" value="${esc(S.q)}" placeholder="제목, 문서번호, 보낸 곳, 본문 내용"></div>
   <div class="tablewrap"><table><thead><tr><th>제목</th><th>보낸 곳</th><th>공문번호·시행일</th><th>접수번호·접수일</th><th>폴더</th></tr></thead><tbody id="rows">${docRows()}</tbody></table></div>`;
 
-const folderBox = first => `
-  <div class="folders">
-    <div><h3>받은 폴더</h3><p>${S.src ? `<b>${esc(S.src.name)}</b> 연결됨` : '공문을 한꺼번에 내려받는 폴더'}</p><button data-act="pick-src">${S.src ? '바꾸기' : '받은 폴더 고르기'}</button></div>
-    <div><h3>정리 폴더</h3><p>${S.dest ? `<b>${esc(S.dest.name)}</b> 연결됨` : '공문별 폴더가 만들어질 곳'}</p><button data-act="pick-dest">${S.dest ? '바꾸기' : '정리 폴더 고르기'}</button></div>
-  </div>
-  <p class="note">Chrome은 다운로드·바탕 화면·문서 폴더 자체는 고르지 못하게 막습니다. 그 안에 ‘공문’ 같은 폴더를 만들어 고르세요. 받은 폴더를 연결하지 않고 파일을 화면에 끌어다 놓아도 됩니다.</p>
-  <label class="opt"><input type="checkbox" id="keep" data-act="keep" ${S.keepNumber ? 'checked' : ''}><span><b>파일 이름에 문서번호 남기기</b><br>끄면 ‘(○○고등학교-4462 (본문) …)’ 부분을 뺀 이름으로 저장합니다. 번호와 날짜는 공문함에서 언제든 볼 수 있습니다. 이미 정리한 파일은 바뀌지 않습니다.</span></label>
-  ${first ? '<p><button class="primary big" data-act="start" ' + (S.dest ? '' : 'disabled') + '>정리 시작</button></p>' : ''}`;
+const FOLDER = '<svg viewBox="0 0 24 20" aria-hidden="true"><path d="M1 3a2 2 0 0 1 2-2h6l2 3h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" fill="currentColor"/></svg>';
+const PAGE = '<svg viewBox="0 0 16 20" aria-hidden="true"><path d="M1 1h9l5 5v13H1z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 1v5h5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+const sample = () => (S.set.keepNumber ? '(○○고-4462 (본문) 교육청 교육과) 예산 교부 알림.pdf' : '(본문) 예산 교부 알림.pdf');
+
+// 왼쪽에서 가져와 오른쪽에 저장한다. 설명 대신 폴더 그림으로 보여 준다.
+const row1 = (icon, t) => `<li>${icon}<span>${t}</span></li>`;
+function folderBox(first) {
+  const pick = (act, h) => `<div class="picked"><button data-act="${act}" ${h ? '' : 'class="primary"'}>${h ? '바꾸기' : '폴더 고르기'}</button>${h ? `<span>지정한 폴더: <b>‘${esc(h.name)}’</b></span>` : ''}</div>`;
+  return `<div class="flow">
+    <section class="from"><h3>${FOLDER}가져올 폴더</h3><p>공문을 내려받는 전용 폴더</p>
+      <ul class="tree">${row1(FOLDER, '예: 바탕 화면 › 받은 공문')}${row1(PAGE, '(○○고-4462 (본문) …) 예산….pdf')}${row1(PAGE, '(○○고-4470 (본문) …) 연수….pdf')}</ul>
+      <small>바탕 화면에 새 폴더를 만들어 고르세요. 다른 파일은 보지 않도록 전용 폴더만 씁니다.</small>${pick('pick-src', S.src)}
+    </section>
+    <div class="arrow" aria-hidden="true"><svg viewBox="0 0 40 24"><path d="M2 12h34M26 3l10 9-10 9" fill="none" stroke="currentColor" stroke-width="3"/></svg></div>
+    <section class="to"><h3>${FOLDER}저장할 폴더</h3><p>공문별로 정리되는 폴더</p>
+      <ul class="tree">${row1(FOLDER, '예: 바탕 화면 › 공문 정리')}${row1(FOLDER, '예산 교부 알림')}<li>${PAGE}<span id="sample">${esc(sample())}</span></li></ul>
+      <small>브라우저가 수정 허용을 물으면 허용하세요. 정리한 공문을 넣기 위해서입니다.</small>${pick('pick-dest', S.dest)}
+    </section></div>
+  <label class="opt"><input type="checkbox" id="keep" data-act="keep" ${S.set.keepNumber ? 'checked' : ''}><span>파일 이름에 문서번호 남기기</span></label>
+  ${first ? `<p><button class="primary big" data-act="start" ${S.dest && S.src ? '' : 'disabled'}>정리 시작</button></p>` : ''}`;
+}
+
+/* ---------- 공문 내려받는 방법 ---------- */
+const DISK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h15l3 3v15H3z" fill="#2f5d8a"/><path d="M7 3h9v6H7z" fill="#fff"/><path d="M6 13h12v8H6z" fill="#dfe9f2"/><path d="M13 4h2v4h-2z" fill="#2f5d8a"/></svg>';
+const guideBox = () => `<ol class="guide">
+  <li><p>공문 오른쪽 위 <b>디스켓</b> 누르기</p><div class="mock" aria-hidden="true"><div class="bar"><span>문서관리카드조회</span><i class="hit">${DISK}</i></div><div class="paper"><u></u><u></u><u></u></div></div></li>
+  <li><p><b>본문·첨부파일</b>, <b>PDF</b> 고르고 확인</p><div class="mock" aria-hidden="true"><div class="bar"><span>파일저장</span><i class="okbtn">확인</i></div><div class="lines"><span>☑ 본문 &nbsp;☑ 첨부파일</span><span>◉ 배포(PDF 형식)</span><span>◉ (문서번호 (본문)) 제목</span></div></div></li>
+  <li><p><b>가져올 폴더</b> 고르고 확인</p><div class="mock" aria-hidden="true"><div class="bar"><span>폴더 찾아보기</span></div><div class="lines"><span class="ic">${FOLDER}바탕 화면</span><span class="ic sel">${FOLDER}예: 받은 공문</span></div></div>${S.src ? `<small>내가 지정한 폴더: ‘${esc(S.src.name)}’</small>` : ''}</li>
+</ol><p class="note">저장한 뒤 이 화면으로 돌아오면 자동으로 정리됩니다. PDF로 받아야 기한과 출장을 찾을 수 있습니다.</p>`;
+
+/* ---------- 폴더 바로 열기 (선택) ---------- */
+const OPENER = 'helper/open-folder-setup.cmd';
+const openerBox = () => `<section class="band b3" id="opener"><h3><small>${S.set.opener ? '켜짐' : '선택'}</small>폴더 바로 열기</h3>
+  ${S.set.opener ? `<div class="reset"><p>저장 위치를 누르면 탐색기가 열립니다.</p><button data-act="opener-off">끄기</button></div>` : `
+  <p>웹사이트는 원래 내 PC의 폴더를 열 수 없어요. 이 파일을 한 번 실행하면 <b>저장할 폴더만</b> 열 수 있게 허락하는 거예요.</p>
+  <ol class="steps"><li><a href="${OPENER}" download="폴더 바로 열기.cmd">파일 받기</a></li><li>받은 파일을 더블클릭하고 <b>저장할 폴더</b> 고르기<small>예: 바탕 화면 › 공문 정리</small><small>내가 지정한 폴더: ‘${esc(S.dest?.name)}’</small></li><li><button data-act="opener-try">열어 보기</button></li></ol>
+  ${S.opened ? '<p class="ask" role="status">탐색기가 열렸나요? <button class="primary" data-act="opener-yes">네</button> <button data-act="opener-no">아니요</button></p>' : ''}
+  <p class="note">윈도우 경고는 개인이 만든 파일이라 나올 수 있어요. [추가 정보] → [실행]을 누르세요.</p>
+  <ul class="safe-list"><li>저장할 폴더를 여는 일만 해요</li><li>공문 내용을 읽거나 보내지 않아요</li><li>한 번 더 실행하면 지울 수 있어요</li></ul>`}</section>`;
+const launch = folder => { location.href = 'gongmun://open/' + encodeURIComponent(folder); };
+
+const link = (url, icon, name, badge = '') => `<a href="${url}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${name}${badge}</a>`;
+const FOOTER = `<footer><p>경기도 지구과학 교사 <b>뀨짱</b>이 만들었어요</p><nav aria-label="만든 사람 링크">
+  ${link('https://open.kakao.com/o/s7hVU65h', '<path d="M12 3C6.5 3 2 6.6 2 11c0 2.8 1.8 5.3 4.6 6.7L5.6 21.5l4.2-2.7c.7.1 1.5.2 2.2.2 5.5 0 10-3.6 10-8s-4.5-8-10-8z" fill="#fae100" stroke="#3b1e1e" stroke-width="1"/>', '문의하기')}
+  ${link('https://eduarchive.tistory.com/', '<path d="M3 5c3-1 6-1 9 1 3-2 6-2 9-1v14c-3-1-6-1-9 1-3-2-6-2-9-1zM12 6v14" fill="none" stroke="currentColor" stroke-width="1.8"/>', '교육자료 아카이브')}
+  ${link('https://www.youtube.com/@edubeat?sub_confirmation=1', '<rect x="1.5" y="4.5" width="21" height="15" rx="4.5" fill="#f00"/><path d="M10 8.8v6.4l5.6-3.2z" fill="#fff"/>', '에듀비트', '<em class="yt">구독</em>')}
+  ${link('https://www.instagram.com/kkyuzzangs/', '<rect x="2" y="2" width="20" height="20" rx="6" fill="#d62976"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="#fff" stroke-width="2"/><circle cx="17.5" cy="6.5" r="1.4" fill="#fff"/>', 'kkyuzzangs', '<em class="ig">팔로우</em>')}
+</nav></footer>`;
 
 function render() {
   for (const t of ['todo', 'docs']) $(`#tab-${t}`).setAttribute('aria-current', S.tab === t ? 'page' : 'false');
-  $('#scan').disabled = busy || !S.ready || !S.srcReady; $('#add-files').disabled = busy || !S.ready;
+  $('#scan').disabled = busy || !S.ready || !S.srcReady;
   const m = $('#main');
   if (!supported) { m.innerHTML = '<div class="setup"><h2>Chrome이나 Edge에서 열어 주세요</h2><p>이 브라우저는 폴더에 파일을 정리하는 기능을 지원하지 않습니다. PC용 Chrome, Edge, 웨일에서 사용할 수 있습니다.</p></div>'; return; }
-  if (!S.dest || !localStorage.started) { m.innerHTML = `<div class="setup"><h2>받은 공문을 폴더별로 정리하고, 언제까지 무엇을 할지 모아 봅니다</h2><p>공문은 이 컴퓨터 안에서만 처리되고 어디로도 전송되지 않습니다. 원본 파일도 그대로 둡니다.</p>${folderBox(true)}</div>`; return; }
+  if (!S.dest || !S.src || !S.set.started) { m.innerHTML = `<div class="setup"><h2>받은 공문을 폴더별로 정리하고<br>할 일을 뽑아 드려요</h2>${folderBox(true)}<p class="safe">공문은 이 PC 밖으로 나가지 않고, 원본도 그대로 남습니다.</p></div>`; return; }
   const need = !S.ready || (S.src && !S.srcReady);
   const y = scrollY;
   m.innerHTML = (need ? '<div class="banner"><span>브라우저를 다시 열어 폴더 연결이 끊겼습니다. 다음부터 묻지 않게 하려면 ‘방문할 때마다 허용’을 고르세요.</span><button class="primary" data-act="reconnect">폴더 다시 연결</button></div>' : '') +
@@ -180,7 +223,8 @@ function renderDoc() {
     <div class="wide"><button class="primary">저장</button> <button type="button" data-act="cancel-edit">취소</button>${i.id ? ` <button type="button" data-act="del-item" data-id="${esc(i.id)}">삭제</button>` : ''}</div></form>`;
   const pos = D.scrollTop;
   D.innerHTML = `<div class="dlg-head"><h2>${esc(d.title)}</h2><button data-act="close" aria-label="닫기">닫기</button></div>
-    <button class="path" data-act="open" data-id="${esc(d.id)}"><span>${esc(S.dest?.name || '정리 폴더')} › ${esc(d.folder)}</span><b>폴더 열기</b></button>
+    <ul class="files">${d.files.map(f => `<li><button data-act="file" data-id="${esc(d.id)}" data-v="${esc(f.name)}">${PAGE}<span>${esc(f.name)}</span><b>${VIEW[extOf(f.name)] ? '열기' : '내려받기'}</b></button></li>`).join('')}</ul>
+    <button class="where" data-act="open" data-id="${esc(d.id)}">${FOLDER}<span><small>저장된 위치</small>저장할 폴더 ‘${esc(S.dest?.name || '')}’ › ${esc(d.folder)}</span><b>${S.set.opener ? '폴더 열기' : '폴더 열기 켜기'}</b></button>
     <h3>할 일과 일정</h3>
     ${d.missing.length && !d.checked ? `<p class="hint">${esc(d.missing.join(', '))}을 찾지 못했습니다. 공문을 보고 추가하세요. <button data-act="checked">확인했음</button></p>` : ''}
     ${d.status !== 'ok' && !d.checked ? `<p class="hint">${d.status === 'nobody' ? '본문 파일이 없습니다.' : '본문 글자를 읽지 못했습니다(스캔본이나 hwp 형식).'} <button data-act="checked">확인했음</button></p>` : ''}
@@ -188,7 +232,6 @@ function renderDoc() {
     ${S.edit === 'new' ? form({ type: 'submit', title: '', date: '', end: '', time: '', place: '' }) : '<button data-act="edit" data-id="new">할 일 추가</button>'}
     ${linkOnly(d) ? '<p class="note">기한이 없는 링크 공문입니다. <button data-act="checked">확인했음</button></p>' : ''}
     ${linkList(d).length ? `<h3>링크</h3><div class="links">${linkList(d).map(l => linkHtml(l)).join('')}</div>` : ''}
-    <h3>파일</h3><ul class="files">${d.files.map(f => `<li><button class="link" data-act="file" data-id="${esc(d.id)}" data-v="${esc(f.name)}">${esc(f.name)}</button><small>${f.kind === 'body' ? '본문' : '첨부'}</small></li>`).join('')}</ul>
     <h3>문서 정보</h3><dl>${meta.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
     ${d.fields.length ? `<h3>주요 내용</h3><dl>${d.fields.map(f => `<dt>${esc(f.k)}</dt><dd>${esc(f.v)}</dd>`).join('')}</dl>` : ''}
     ${d.notes.length ? `<h3>유의 사항</h3><ul class="notes">${d.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
@@ -199,36 +242,32 @@ function renderDoc() {
 
 function settings() {
   S.docId = null;
-  $('#dlg').innerHTML = `<div class="dlg-head"><h2>설정</h2><button data-act="close">닫기</button></div>${folderBox(false)}
-    <h3>폴더를 탐색기로 바로 열기</h3>
-    <p>웹페이지는 윈도우 탐색기를 직접 열 수 없습니다. 기본 상태에서는 [폴더 열기]가 해당 폴더 위치의 파일 선택 창을 띄우고, 고른 파일을 엽니다. 도우미를 한 번 설치하면 탐색기가 바로 열립니다.</p>
-    <ol><li><a href="helper/install-folder-opener.cmd" download>도우미 내려받기</a></li><li>실행해서 위와 같은 정리 폴더를 고릅니다. 윈도우 경고가 나오면 [추가 정보] → [실행]을 누릅니다.</li><li>아래 항목을 켭니다.</li></ol>
-    <label class="opt"><input type="checkbox" id="helper" data-act="helper" ${S.helper ? 'checked' : ''}><span><b>도우미를 설치했습니다</b><br>[폴더 열기]를 누르면 탐색기로 엽니다.</span></label>`;
+  $('#dlg').innerHTML = `<div class="dlg-head"><h2>설정</h2><button data-act="close">닫기</button></div>
+    <section class="band b1"><h3><i>1단계</i>폴더 정하기</h3>${folderBox(false)}</section>
+    <section class="band b2" id="guide"><h3><i>2단계</i>K-에듀파인에서 공문 내려받기</h3>${guideBox()}</section>
+    ${S.dest ? openerBox() : ''}
+    <section class="band"><h3>처음부터 다시 설정</h3>
+    <div class="reset"><p>정리된 파일과 할 일은 남습니다.</p><button data-act="reset">설정 초기화</button></div></section>
+    ${FOOTER}`;
   if (!$('#dlg').open) $('#dlg').showModal();
 }
 
 /* ---------- 파일·폴더 열기 ---------- */
+const extOf = n => n.split('.').pop().toLowerCase();
 const VIEW = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', txt: 'text/plain;charset=utf-8' };
 function show(file) {
-  const type = VIEW[file.name.split('.').pop().toLowerCase()]; // 그 밖의 형식(html 등)은 이 페이지 권한으로 열리지 않게 내려받기만 한다
+  const type = VIEW[extOf(file.name)]; // 그 밖의 형식(html 등)은 이 페이지 권한으로 열리지 않게 내려받기만 한다
   const url = URL.createObjectURL(new Blob([file], { type: type || 'application/octet-stream' }));
   const a = document.createElement('a');
   a.href = url;
   if (type) { a.target = '_blank'; a.rel = 'noopener'; } else a.download = file.name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 6e5);
-  if (!type) say(`${file.name}: 브라우저에서 볼 수 없는 형식이라 내려받았습니다. 원본 위치에서 열려면 [폴더 열기]를 쓰세요.`);
+  if (!type) say(`${file.name}: 브라우저에서 볼 수 없는 형식이라 내려받았습니다.`);
 }
 const needReady = async () => { if (!S.ready) { await reconnect(); } if (!S.ready) throw new Error('폴더 연결을 허용해야 열 수 있습니다.'); };
-const gone = e => { throw e.name === 'NotFoundError' ? new Error('정리 폴더에서 찾을 수 없습니다. 이름을 바꾸거나 옮겼는지 확인하세요.') : e; };
+const gone = e => { throw e.name === 'NotFoundError' ? new Error('저장할 폴더에서 찾을 수 없습니다. 이름을 바꾸거나 옮겼는지 확인하세요.') : e; };
 
-async function openFolder(d) {
-  if (S.helper) { location.href = 'gongmun://open/' + encodeURIComponent(d.folder); return; }
-  await needReady();
-  const dir = await S.dest.getDirectoryHandle(d.folder).catch(gone);
-  const [h] = await showOpenFilePicker({ startIn: dir });
-  show(await h.getFile());
-}
 async function openFile(d, name) {
   await needReady();
   const dir = await S.dest.getDirectoryHandle(d.folder).catch(gone);
@@ -242,32 +281,49 @@ async function reconnect() {
 }
 
 async function pick(which) {
-  const h = await showDirectoryPicker({ id: which, mode: which === 'dest' ? 'readwrite' : 'read' });
+  let h;
+  try { h = await showDirectoryPicker({ id: which, mode: which === 'dest' ? 'readwrite' : 'read'}); }
+  catch (e) {
+    if (e.name === 'AbortError') say('다운로드·바탕 화면 자체는 고를 수 없습니다. 그 안에 새 폴더를 만들어 고르세요.');
+    throw e;
+  }
   const other = which === 'dest' ? S.src : S.dest;
-  if (other && await h.isSameEntry(other)) throw new Error('받은 폴더와 정리 폴더는 서로 다른 폴더여야 합니다.');
-  if (which === 'src' && S.dest && await S.dest.resolve(h)) throw new Error('정리 폴더 안의 폴더는 받은 폴더로 쓸 수 없습니다.');
+  if (other && await h.isSameEntry(other)) throw new Error('가져올 폴더와 저장할 폴더는 서로 다른 폴더여야 합니다.');
+  if (which === 'src' && S.dest && await S.dest.resolve(h)) throw new Error('저장할 폴더 안의 폴더는 가져올 폴더로 쓸 수 없습니다.');
   if (which === 'dest') await loadList(h); // 손상된 목록이면 여기서 알린다
   S[which] = h;
-  if (which === 'dest') { S.data = { docs: [], removed: [] }; await kvSet('cache', S.data); }
+  if (which === 'dest') { S.data = { docs: [], removed: [] }; await kvSet('cache', S.data); await saveSet({ opener: false }); }
   await kvSet(which, h);
   await connect(); say(''); render();
   if ($('#dlg').open) settings();
 }
 
+async function reset() {
+  if (busy) throw new Error('정리가 끝난 뒤 초기화하세요.');
+  if (!confirm('이 브라우저의 설정과 폴더 연결을 지우고 처음부터 다시 할까요?\n정리된 폴더와 파일은 그대로 남습니다.')) return;
+  await locked(kvClear);
+  location.reload();
+}
+
 /* ---------- 동작 ---------- */
 const docOf = id => S.data.docs.find(d => d.id === id);
+const showDoc = id => { S.docId = id; S.edit = null; renderDoc(); if (!$('#dlg').open) $('#dlg').showModal(); $('#dlg').scrollTop = 0; };
 const acts = {
   tab: t => { S.tab = t.dataset.v; render(); },
-  scan, settings, reconnect: async () => { await reconnect(); if (S.ready && S.srcReady) scan(); },
-  'pick-files': () => $('#file-input').click(),
+  scan, settings: () => settings(), reconnect: async () => { await reconnect(); if (S.ready && S.srcReady) scan(); },
   'pick-src': () => pick('src'), 'pick-dest': () => pick('dest'),
-  start: async () => { localStorage.started = '1'; await reconnect(); if (S.srcReady) scan(); },
-  keep: t => { S.keepNumber = t.checked; localStorage.keepNumber = t.checked ? '1' : '0'; },
-  helper: t => { S.helper = t.checked; localStorage.helper = t.checked ? '1' : '0'; },
+  start: async () => { await saveSet({ started: true }); navigator.storage.persist?.().catch(() => {}); await reconnect(); scan(); },
+  keep: async t => { const saved = saveSet({ keepNumber: t.checked }); $('#sample').textContent = sample(); await saved; },
   done: t => change(t.dataset.doc, d => { const i = d.items.find(x => x.id === t.dataset.id); if (i) i.done = t.checked; }),
-  doc: t => { S.docId = t.dataset.id; S.edit = null; renderDoc(); if (!$('#dlg').open) $('#dlg').showModal(); $('#dlg').scrollTop = 0; },
+  doc: t => { showDoc(t.dataset.id); },
   close: () => $('#dlg').close(),
-  open: t => openFolder(docOf(t.dataset.id)),
+  reset: () => reset(),
+  // 켠 사람은 탐색기로, 아닌 사람은 켜는 방법으로 안내한다
+  open: t => { if (S.set.opener) return launch(docOf(t.dataset.id).folder); settings(); $('#opener').scrollIntoView(); },
+  'opener-try': () => { launch(''); S.opened = true; settings(); $('#opener').scrollIntoView(); },
+  'opener-yes': async () => { S.opened = false; await saveSet({ opener: true }); render(); settings(); $('#opener').scrollIntoView(); },
+  'opener-no': () => { S.opened = false; settings(); $('#opener').scrollIntoView(); $('#opener .steps').insertAdjacentHTML('afterend', '<p class="hint" role="status">받은 파일을 더블클릭했는지 확인하세요. 윈도우 경고가 나오면 [추가 정보] → [실행]을 누릅니다. 학교 PC가 막으면 이 기능만 쓸 수 없습니다.</p>'); },
+  'opener-off': async () => { await saveSet({ opener: false }); render(); settings(); say('폴더 바로 열기를 껐습니다. PC에서도 지우려면 받은 파일을 다시 실행하세요.'); },
   file: t => openFile(docOf(t.dataset.id), t.dataset.v),
   month: t => { const [y, m] = S.month.split('-').map(Number); S.month = new Date(Date.UTC(y, m - 1 + +t.dataset.v, 1)).toISOString().slice(0, 7); render(); },
   day: t => { S.day = S.day === t.dataset.v ? '' : t.dataset.v; render(); },
@@ -281,12 +337,11 @@ const acts = {
     const id = S.docId; $('#dlg').close();
     await change(id, d => { S.data.removed.push(...d.files.map(f => f.id)); S.data.docs = S.data.docs.filter(x => x !== d); }); },
 };
-const BOXES = ['keep', 'helper', 'done'];
+const BOXES = ['keep', 'done'];
 const act = async t => { try { await acts[t.dataset.act](t); } catch (e) { fail(e); if (t.type === 'checkbox') render(); } };
 document.addEventListener('click', e => { const t = e.target.closest('[data-act]'); if (t && !BOXES.includes(t.dataset.act)) act(t); });
 document.addEventListener('change', e => {
   if (BOXES.includes(e.target.dataset.act)) act(e.target);
-  else if (e.target.id === 'file-input') { addFiles([...e.target.files]); e.target.value = ''; }
 });
 document.addEventListener('input', e => { if (e.target.id === 'q') { S.q = e.target.value; $('#rows').innerHTML = docRows(); } });
 document.addEventListener('submit', e => {
@@ -301,19 +356,20 @@ document.addEventListener('submit', e => {
 });
 $('#dlg').addEventListener('close', () => { S.docId = null; S.edit = null; });
 
-/* ---------- 끌어다 놓기 ---------- */
-// 직접 고른 파일은 이름 형식이 달라도 공문으로 본다
-const addFiles = files => files.length && run(async () => files.map(f => ({ name: f.name, getFile: async () => f })), new Set(files.map(f => f.name)));
-const hasFiles = e => e.dataTransfer?.types.includes('Files');
-addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); $('#drop').hidden = !S.ready; } });
-addEventListener('dragleave', e => { if (!e.relatedTarget) $('#drop').hidden = true; });
-addEventListener('drop', e => { if (hasFiles(e)) { e.preventDefault(); $('#drop').hidden = true; addFiles([...e.dataTransfer.files]); } });
+// 파일을 화면에 떨어뜨렸을 때 브라우저가 이 화면을 닫고 파일을 여는 것을 막는다
+for (const n of ['dragover', 'drop']) addEventListener(n, e => e.preventDefault());
 
 /* ---------- 시작 ---------- */
 let lastAuto = 0;
-const auto = () => { if (S.ready && S.srcReady && localStorage.started && !$('#dlg').open && Date.now() - lastAuto > 5000) { lastAuto = Date.now(); scan(); } };
+const auto = () => { if (S.ready && S.srcReady && S.set.started && !$('#dlg').open && Date.now() - lastAuto > 5000) { lastAuto = Date.now(); scan(); } };
 addEventListener('focus', auto); // 공문을 내려받고 이 화면으로 돌아오면 자동 정리
 if (supported) {
-  try { S.src = (await kvGet('src')) || null; S.dest = (await kvGet('dest')) || null; await connect(); } catch (e) { fail(e); }
+  try {
+    const set = await kvGet('settings');
+    S.src = (await kvGet('src')) || null; S.dest = (await kvGet('dest')) || null;
+    // settings가 없던 이전 버전에서 쓰던 브라우저는 그대로 이어 쓴다
+    if (set) Object.assign(S.set, set); else if (S.dest) await saveSet({ started: true, keepNumber: localStorage.keepNumber === '1' });
+    await connect();
+  } catch (e) { fail(e); }
 }
 render(); auto();
