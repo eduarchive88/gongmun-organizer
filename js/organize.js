@@ -1,5 +1,5 @@
 // 공문 파일을 문서번호별로 묶어 저장할 폴더로 복사한다. 원본은 건드리지 않는다.
-import { parseFileName, parseDocument, safeName, stripCopyMark } from './parser.js';
+import { parseFileName, parseDocument, safeName, stripCopyMark, findDates, PARSER } from './parser.js';
 import { readPages, READABLE } from './reader.js';
 import { freeName, writeFile, saveList } from './store.js';
 
@@ -17,15 +17,19 @@ export async function listSource(src, dest, depth = 0, out = []) {
   return out;
 }
 
+const day = s => (s ? `${s.slice(0, 4)}. ${+s.slice(5, 7)}. ${+s.slice(8)}.(${'일월화수목금토'[new Date(s + 'T00:00:00Z').getUTCDay()]})` : '');
 export function summaryText(d) {
-  const line = (k, v) => (v ? `${k}: ${v}\n` : '');
-  const items = d.items.map(i => `[${i.done ? 'v' : ' '}] ${TYPES[i.type]} | ${i.date || '날짜 확인 필요'}${i.end ? ' ~ ' + i.end : ''}${i.time ? ' ' + i.time : ''} | ${i.title}${i.place ? ' | ' + i.place : ''}`);
-  return '\ufeff' + (`${d.title}\n\n` + line('보낸 곳', d.sender) + line('공문번호', d.docNo) + line('시행일', d.issued) +
-    line('접수번호', d.recvNo) + line('접수일', d.received) + line('전화', d.phone) + line('업무 표시', d.flags.join(', ')) +
-    `\n■ 할 일과 일정\n${items.join('\n') || '없음'}\n` + (d.missing.length ? `※ ${d.missing.join(', ')}을(를) 찾지 못했습니다. 공문을 확인하세요.\n` : '') +
-    (d.fields.length ? `\n■ 주요 내용\n${d.fields.map(f => `- ${f.k}: ${f.v}`).join('\n')}\n` : '') +
-    (d.links?.length ? `\n■ 링크\n${d.links.map(l => `- ${l.label ? l.label + ': ' : ''}${l.url}`).join('\n')}\n` : '') +
-    (d.notes.length ? `\n■ 유의 사항\n${d.notes.map(n => `- ${n}`).join('\n')}\n` : '')).replace(/\n/g, '\r\n');
+  const part = (name, rows) => (rows.length ? `\n■ ${name}\n${rows.join('\n')}\n` : '');
+  const when = i => (!i.date ? i.dateText || '날짜 확인 필요' : i.type === 'submit' ? `${day(i.end || i.date)}${i.time ? ' ' + i.time : ''}까지` : `${day(i.date)}${i.end ? ' ~ ' + day(i.end) : ''}${i.time ? ' ' + i.time : ''}`);
+  const row = i => `${i.type === 'event' ? '-' : i.done ? '[v]' : '[ ]'} ${when(i)}  ${i.type === 'event' ? '' : TYPES[i.type] + ' | '}${i.title}${i.place ? ' | ' + i.place : ''}`;
+  const sorted = [...d.items].sort((a, b) => (a.end || a.date || '9').localeCompare(b.end || b.date || '9'));
+  const todo = sorted.filter(i => i.type !== 'event'), info = [['보낸 곳', d.sender], ['공문번호', d.docNo], ['시행일', day(d.issued)], ['접수번호', d.recvNo], ['접수일', day(d.received)], ['전화', d.phone], ['업무 표시', d.flags.join(', ')]];
+  return '\ufeff' + (`${d.title}\n` + part('할 일', todo.length ? todo.map(row) : ['없음']) +
+    (d.missing.length ? `※ ${d.missing.join(', ')}을(를) 찾지 못했습니다. 공문을 확인하세요.\n` : '') +
+    part('참고 일정', sorted.filter(i => i.type === 'event').map(row)) +
+    part('링크', (d.links || []).map(l => `- ${l.label ? l.label + ': ' : ''}${l.url}`)) +
+    part('주요 내용', d.fields.map(f => `- ${f.k}: ${f.v}`)) + part('유의 사항', d.notes.map(n => `- ${n}`)) +
+    part('문서 정보', info.filter(x => x[1]).map(([k, v]) => `- ${k}: ${v}`))).replace(/\n/g, '\r\n');
 }
 
 export async function writeSummary(dest, d) {
@@ -34,7 +38,7 @@ export async function writeSummary(dest, d) {
   await writeFile(dir, SUMMARY, summaryText(d));
 }
 
-const EMPTY = { sender: '', docNo: '', issued: '', recvNo: '', received: '', phone: '', open: '', flags: [], fields: [], notes: [], links: [], items: [], missing: [], text: '' };
+const EMPTY = { sender: '', docNo: '', issued: '', recvNo: '', received: '', phone: '', open: '', flags: [], fields: [], notes: [], links: [], items: [], missing: [], text: '', v: PARSER };
 
 async function readBody(file, ext, today) {
   if (!READABLE.includes(ext)) return { ...EMPTY, status: 'unread' };
@@ -45,28 +49,49 @@ async function readBody(file, ext, today) {
   } catch (e) { console.warn('본문 읽기 실패', e); return { ...EMPTY, status: 'unread' }; }
 }
 
-/** 링크 기능이 생기기 전에 정리한 공문은 저장된 본문에서 링크만 다시 읽는다. */
-async function fillLinks(dest, data, today) {
-  const old = data.docs.filter(d => !d.links);
+/** 본문에는 기관 이름만 크게 적혀 있으므로, 파일 이름에 부서까지 있으면 그것을 쓴다. */
+const withDept = (sender, full) => (full && (!sender || (full.startsWith(sender + ' ') && full.split(' ').length === 2)) ? full : sender);
+
+/** 사용자가 고쳤거나 직접 넣은 할 일인지. (표시가 없던 예전 목록은 공문 내용과 견주어 짐작한다) */
+const touched = (i, d) => {
+  if (i.mine || !i.source) return true;
+  if (d.v) return false;
+  const all = (d.title + d.text).replace(/\s+/g, '');
+  return !findDates(i.source, d.issued || i.date).some(x => x.iso === i.date) || i.title.split(/[\s()]+/).some(w => w.length > 1 && !all.includes(w));
+};
+
+/** 해석 방법이 좋아지면, 예전에 정리한 공문도 저장된 본문에서 다시 읽는다. 완료 표시와 직접 고친 내용은 지킨다. */
+async function refresh(dest, data, today) {
+  const old = data.docs.filter(d => (d.v || 0) < PARSER);
+  let n = 0;
   for (const d of old) {
-    d.links = [];
     const f = d.files.find(x => x.kind === 'body' && READABLE.includes(x.name.split('.').pop().toLowerCase()));
-    if (!f || d.status !== 'ok') continue;
-    try {
+    if (f && d.status === 'ok') try {
       const file = await (await (await dest.getDirectoryHandle(d.folder)).getFileHandle(f.name)).getFile();
-      d.links = parseDocument(await readPages(file, f.name.split('.').pop().toLowerCase()), today).links;
-      if (d.links.length) await writeSummary(dest, d);
-    } catch (e) { console.warn('링크 다시 읽기 실패', e); }
+      const { status, items, ...rest } = await readBody(file, f.name.split('.').pop().toLowerCase(), today);
+      if (status === 'ok') {
+        const due = i => i.end || i.date, keep = d.items.filter(i => touched(i, d)), auto = d.items.filter(i => !keep.includes(i));
+        const fresh = items.filter(i => !keep.some(k => (k.source && k.source === i.source) || (k.type === i.type && due(k) === due(i))) && !(d.dropped || []).includes(i.source));
+        for (const i of fresh) i.done = i.type !== 'event' && auto.some(a => a.done && due(a) === due(i));
+        for (const k of Object.keys(rest)) if (rest[k] !== '') d[k] = rest[k];
+        d.sender = withDept(d.sender, parseFileName(f.orig || '')?.sender);
+        d.items = [...keep, ...fresh];
+        n++;
+        await writeSummary(dest, d);
+      }
+    } catch (e) { console.warn('다시 읽기 실패', e); }
+    d.v = PARSER; d.links ||= [];
   }
   if (old.length) await saveList(dest, data);
+  return n;
 }
 
 /**
  * @param entries [{name, getFile}]  @param opt {keepNumber, include:Set(공문 형식이 아니어도 넣을 이름), today, onProgress}
- * @returns {{added:number, files:number, others:string[], failed:string[]}}
+ * @returns {{added:number, files:number, reread:number, others:string[], failed:string[]}}
  */
 export async function organize(dest, data, entries, opt) {
-  await fillLinks(dest, data, opt.today);
+  const reread = await refresh(dest, data, opt.today);
   const known = new Set([...data.removed, ...data.docs.flatMap(d => d.files.map(f => f.id))]);
   const groups = new Map(), others = [], failed = [];
   for (const e of entries) {
@@ -105,7 +130,7 @@ export async function organize(dest, data, entries, opt) {
         const mine = doc.items;
         Object.assign(doc, info, { fileTitle: main.title, items: [...mine, ...info.items] });
       }
-      doc.title ||= main.title; doc.sender ||= main.sender; doc.recvNo ||= main.key;
+      doc.title ||= main.title; doc.sender = withDept(doc.sender, main.sender); doc.recvNo ||= main.key;
       folder = await dest.getDirectoryHandle(doc.folder, { create: true });
     } catch (e) { console.warn(e); failed.push(...list.map(f => f.orig)); continue; }
     for (const f of list) {
@@ -124,5 +149,5 @@ export async function organize(dest, data, entries, opt) {
     await writeSummary(dest, doc);
     await saveList(dest, data);
   }
-  return { added, files, others, failed };
+  return { added, files, others, failed, reread };
 }

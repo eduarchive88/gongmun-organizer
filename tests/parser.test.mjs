@@ -53,6 +53,7 @@ test('출장: 업무 표시 표에 ○', () => {
   const [t] = pick(r, 'trip');
   assert.deepEqual([t.date, t.time, t.place, t.guess], ['2026-05-20', '14:00', '예시교육지원청 대회의실', false]);
   assert.equal(t.title, '2026 평가 담당자 연수');
+  assert.equal(t.brief, undefined); // 화면에 '일시'라고만 나오지 않게
   const [s] = pick(r, 'submit');
   assert.deepEqual([s.date, s.end], ['2026-05-06', '2026-05-13']);
 });
@@ -101,4 +102,143 @@ test('K-에듀파인의 세 가지 저장 형식', () => {
   assert.deepEqual(f('예시교육청 교육과_제목 [테스트과-100 (첨부)].hwp'), ['테스트과-100', '첨부', 'attach', '예시교육청 교육과', '제목']);
   assert.deepEqual(f('[제출] 제목 (테스트과-100 (본문)).pdf'), ['테스트과-100', '본문', 'body', '', '[제출] 제목']);
   assert.equal(f('회의 결과 (3학년-2 (수정)).pdf'), null);
+});
+
+/* 칸 좌표가 있는 표. rows: [[글자…]…], 칸 너비 150, 높이 20 */
+const table = (rows, y) => {
+  const items = [], cells = [];
+  rows.forEach((r, i) => r.forEach((s, c) => { if (s === null) return;
+    let span = 1; while (rows[i + span]?.[c] === null) span++;
+    const top = y - i * 20; cells.push([60 + c * 150, top - 20 * span, 60 + (c + 1) * 150, top]);
+    items.push({ x: 64 + c * 150, y: top - 10 * span - 4, w: Math.min(s.length * 9, 140), h: 12, s }); }));
+  return { items, cells };
+};
+const withTable = (before, rows, after = []) => {
+  const page = doc(before)[0], t = table(rows, 800 - before.length * 20 + 12), end = 800 - (before.length + rows.length) * 20;
+  page.push(...t.items, ...after.concat(FOOT).map((s, i) => ({ x: 60, y: end - i * 20, w: s.length * 9, h: 12, s })));
+  page.cells = t.cells;
+  return parseDocument([page], '2026-05-01');
+};
+
+test('표: 합친 칸, 접수는 제출이고 발표는 일정', () => {
+  const r = withTable(['제목 파견교사 공개선발 알림', '나. 전형일정'], [['순', '업무 내용', '기간'], ['1', '서류 접수', '2026.5.6.(수) ~ 2026.5.13.(수) 09:00 ~ 18:00'], ['2', '1차 전형 발표', '2026.5.20.(수) 16:00 이후'], ['3', '제출 서류 심사', '2026.5.21.(목)']]);
+  assert.deepEqual(r.items.map(i => [i.type, i.title, i.end || i.date, i.time]), [['submit', '서류 접수', '2026-05-13', '18:00'], ['event', '1차 전형 발표', '2026-05-20', '16:00'], ['event', '제출 서류 심사', '2026-05-21', '']]);
+  const m = withTable(['제목 자료 안내'], [['제출자료', '제출기한'], ['보고서', '2026. 5. 11.(월)'], ['정산서', null]]);
+  assert.deepEqual(m.items.map(i => [i.type, i.title]), [['submit', '보고서, 정산서']]);
+});
+
+test('표: 왼쪽 칸이 이름인 세로 표의 출장', () => {
+  const r = withTable(['제목 평가 담당자 연수 안내', '1. 출장 조치하여 주시기 바랍니다.'], [['일시', '2026. 5. 20.(수) 14:00'], ['장소', '예시교육지원청 대회의실'], ['신청기한', '2026. 5. 12.(화)']]);
+  assert.deepEqual(r.items.map(i => [i.type, i.date, i.place]), [['trip', '2026-05-20', '예시교육지원청 대회의실'], ['submit', '2026-05-12', '']]);
+});
+
+test('제출·신청을 여러 말로 적어도 제출로 본다', () => {
+  const type = (...s) => parse(['제목 사업 안내', ...s, ...FOOT]).items.map(i => i.type).join();
+  for (const s of ['가. 접수 기간: 2026. 5. 6.(수) ~ 5. 13.(수)', '가. 제출일: 2026. 5. 13.(수)', '가. 신청 일정: 5. 13.(수)', '2. 계획서를 2026. 5. 13.(수) 17:00까지 제출', '2. 5. 13.(수) 오후 5시까지 회신 바랍니다.',
+    '2. 2026. 5. 13.(수) 한 제출 바랍니다.', '2. 신청서를 2026. 5. 13.(수)에 제출하여 주시기 바랍니다.', '가. 설문 응답 기간: 5. 6.(수)~5. 13.(수)', '가. 수요조사: 2026. 5. 6.(수) ~ 5. 13.(수)', '가. 원서 접수: 2026. 5. 13.(수)']) assert.equal(type(s), 'submit', s);
+  assert.equal(type('가. 참가 신청', '1) 기간: 2026. 5. 6.(수) ~ 5. 13.(수)', '2) 방법: 공문'), 'submit');
+  for (const s of ['가. 선정 결과 발표: 2026. 5. 13.(수)', '가. 교부일자: 2026. 5. 13.(수)', '가. 사업 기간: 2026. 5. 13.(수) ~ 12. 31.(목)', '2. 2026. 5. 13.(수)까지 운영합니다.']) assert.equal(type(s), 'event', s);
+  assert.equal(type('가. 신청자 선정 결과 안내', '1) 일자: 2026. 5. 13.(수)'), 'event');
+});
+
+test('줄이 바뀌며 잘린 날짜', () => {
+  const pad = '2. 붙임의 서식을 작성하여 담당 부서에서 정한 방법에 따라 빠짐없이 확인한 뒤 2026. 5.';
+  const r = parse(['제목 자료 제출 안내', pad, '15.(금)까지 제출하여 주시기 바랍니다.', ...FOOT]);
+  assert.deepEqual(r.items.map(i => [i.type, i.date]), [['submit', '2026-05-15']]);
+});
+
+test('업무 표시: 모르는 칸이 있어도 출장으로 잘못 읽지 않는다', () => {
+  const flags = first => parse(['제목 연수 신청 안내', [[60, first], [130, '출장'], [180, '데이터취합'], [260, '자체계획수립'], [360, '위원회심의'], [440, '교육과정반영']], [[70, '○']], ...FOOT]).flags;
+  assert.deepEqual(flags('연수신청'), ['연수신청']);
+  assert.deepEqual(flags('새로운칸'), ['새로운칸']);
+});
+
+test('괄호 뒤에 글이 붙은 주소', () => {
+  assert.equal(cleanUrl('https://www.example.go.kr/)-'), 'https://www.example.go.kr/');
+  const pages = doc(['제목 연수 안내', '2) 신청 방법: 연수원 홈페이지(https://www.example.go.kr/)-연수-수강신청', '3) 자료: https://example.com/list-에서 확인', ...FOOT]);
+  pages[0].links = [{ url: 'https://www.example.go.kr/', y: 778 }];
+  assert.deepEqual(parseDocument(pages, '2026-05-01').links, [{ url: 'https://www.example.go.kr/', label: '연수원 홈페이지' }, { url: 'https://example.com/list', label: '자료' }]);
+});
+
+/* 여러 기관 공문에서 나온 모양 */
+const items = (rows, today = '2026-12-23') => parseDocument(doc(rows), today).items;
+
+test('두 줄 제목, 기관 표어, 끝. 뒤의 글', () => {
+  const r = parseDocument([[
+    ...[['함께 여는 미래', 830, 9], ['예시교육청', 800, 20], ['수신 수신자 참조', 770, 12], ['2026학년도 학교 안전 자료 제출', 748, 12], ['계획 안내', 732, 12],
+      ['1. 제출 기한: 2026. 5. 13.(수)', 700, 12], ['붙임 자료 1부. 끝.', 680, 12], ['2026. 9. 9.(수)까지 제출', 640, 12]].map(([s, y, h]) => ({ x: /자료 제출$|계획/.test(s) ? 110 : 60, y, w: s.length * 9, h, s })),
+    { x: 60, y: 740, w: 30, h: 12, s: '제 목' },
+    { x: 60, y: 600, w: 300, h: 12, s: FOOT[1] },
+  ]], '2026-05-01');
+  assert.match(r.title, /2026학년도 학교 안전 자료 제출 계획 안내/);
+  assert.equal(r.sender, '예시교육청');
+  assert.deepEqual(r.items.map(i => i.date), ['2026-05-13']);
+});
+
+test('번호 없는 시행일, 결재일, 발신일을 기준일로 쓴다', () => {
+  const line = '가. 신청 기간: 2026. 6. 1.(월) ~ 6. 5.(금), 17:00까지';
+  for (const [foot, on] of [['시 행 ( 2026. 5. 20. ) 접 수 ( 2026. 5. 21. )', '2026-05-20'], ['과장 전결 2026. 5. 20.', '2026-05-20'], ['발신일 : 2026. 5. 20.', '2026-05-20'], ['예시협회', '']]) {
+    const r = parseDocument(doc(['제목 사업 안내', line, foot]), '2026-12-23');
+    assert.equal(r.issued, on, foot);
+    assert.deepEqual(r.items.map(i => [i.type, i.date, i.end, i.time]), [['submit', '2026-06-01', '2026-06-05', '17:00']], foot);
+  }
+  assert.equal(parseDocument(doc(['제목 시행 및 협조', '1. 관련: 예시과-1172(2026.3.24.)', '시행 운영과-8200 ( 2026. 3. 24. ) 접수']), '2026-12-23').docNo, '운영과-8200');
+});
+
+test('여러 모양의 기간', () => {
+  const d = (t, b = '2026-05-01') => findDates(t, b).map(x => [x.iso, x.end]);
+  assert.deepEqual(d('12월 1일(화)부터 12월 21일(월)까지 모집', '2026-12-01'), [['2026-12-01', '2026-12-21']]);
+  assert.deepEqual(d('2027.1.13.~ 6.17. / 8.2.~ 10.21.', '2026-12-16'), [['2027-01-13', '2027-06-17'], ['2027-08-02', '2027-10-21']]);
+  const [o] = items(['제목 봉사자 모집 안내', '가. 신청 기간: 2026. 12. 28.(월) ~ 모집인원 완료 시까지']);
+  assert.deepEqual([o.type, o.date], ['submit', '']);
+  assert.match(o.dateText, /모집인원 완료/);
+});
+
+test('할 일이 아닌 날짜는 뺀다', () => {
+  const none = s => assert.deepEqual(items(['제목 사업 안내', s, ...FOOT]), [], s);
+  none("※ 접수마감일('26. 12. 10.) 기준 재학생 대상");
+  none('- 상품권 제공(7/29까지 교육에 참여한 학생 대상)');
+  none('※ 신청 후 6. 4.(목) 오픈 예정인 누리집에 올리고');
+  assert.deepEqual(items(['제목 공모전 기간연장 안내', '나. 공모기간 : 2026. 6. 1.(월) ~ 7. 20.(월) (※ 당초 6. 30.까지였으나 연장)', ...FOOT]).map(i => [i.type, i.end]), [['submit', '2026-07-20']]);
+});
+
+test('공모·설문·조사 기간은 할 일, 일시/장소는 나눠 읽는다', () => {
+  const one = (...s) => items([...s, ...FOOT])[0];
+  assert.equal(one('제목 우수사례 공모전 안내', '○ 공모기간: 2026. 6. 1.(월) ~ 6. 20.(토)').title, '우수사례 공모전 응모');
+  assert.equal(one('제목 만족도 설문조사 협조 요청', '○ 설문기간: 2026. 6. 1.(월) ~ 6. 20.(토)').title, '만족도 설문조사 응답');
+  const t = one('제목 「예시 포럼」 개최 안내 및 참석 협조 요청', '○ (일시/장소) 2026. 6. 3.(수) 14:00~16:00 / 예시회관 3층');
+  assert.deepEqual([t.type, t.title, t.time, t.place], ['trip', '「예시 포럼」', '14:00', '예시회관 3층']);
+});
+
+test('같은 날 마감이라도 하는 일이 다르면 둘 다 남긴다', () => {
+  assert.deepEqual(items(['제목 공모전 안내', '1) 참가 신청: 2026. 5. 11.(월) ~ 5. 22.(금) 15:00', '2) 작품 제출 마감: 2026. 5. 22.(금) 15:00', ...FOOT]).map(i => [i.title, i.end || i.date]), [['공모전 신청', '2026-05-22'], ['작품 제출', '2026-05-22']]);
+});
+
+test('설문·입금 기간은 할 일, 저쪽에서 보내오는 날은 일정', () => {
+  const p = (...s) => items([...s, ...FOOT]).map(i => [i.type, i.end || i.date, i.time]);
+  assert.deepEqual(p('제목 [협조] 교육지원청 평가 설문 참여 협조 요청', '가. 기간: 2026. 5. 11.(월) ~ 5. 15.(금) 12:00'), [['submit', '2026-05-15', '12:00']]);
+  assert.deepEqual(p('제목 성금 모금 협조 요청', '2) 입금기간: 2026. 5. 13.(수) 9:00~15:00', '3) 제출기한: 2026. 5. 13.(수) 18:00'), [['submit', '2026-05-13', '15:00'], ['submit', '2026-05-13', '18:00']]);
+  const r = items(['제목 [출장] 강연회 신청 안내', '가. 일시: 2026. 5. 20.(수) 15:00', '나. 장소: 예시교육청 대강당', '1) 참가 확정자 소속 기관에 5. 19.(화) 공문 발송 예정', '2. 출장 처리 바랍니다.', ...FOOT]);
+  assert.deepEqual(r.map(i => [i.type, i.title, i.date]), [['trip', '강연회', '2026-05-20'], ['event', '공문 발송', '2026-05-19']]);
+});
+
+test('연주회는 출장으로 보지 않고, 근거 문서의 날짜는 읽지 않는다', () => {
+  assert.deepEqual(items(['제목 예시중학교 정기연주회 안내', '가. 일시: 2026. 5. 20.(수) 18:30', '나. 장소: 예시중학교 체육관', ...FOOT]).map(i => [i.type, i.title]), [['event', '예시중학교 정기연주회']]);
+  assert.deepEqual(items(['제목 유의사항 안내', '1. 관련', '가. 예시과-21391(2026. 5. 25.), 22851(2026. 6. 11.)', '나. 예시과-100(2026. 6. 1.)', '2. 2026. 9. 1.자 정기 인사 관련 내용입니다.', ...FOOT]), []);
+});
+
+test('시간이 아닌 숫자, 점이 더 찍힌 기간, 붙여 쓴 장소', () => {
+  const [a] = items(['제목 직무연수 안내', '다. 연수기간: 2026.5.14.(목)~5.16.(토) [총 15시간 연수]', ...FOOT]);
+  assert.deepEqual([a.end, a.time], ['2026-05-16', '']);
+  assert.deepEqual(findDates('2026.12.14.(월) ~ . 12. 24.(목)', '2026-12-11').map(d => [d.iso, d.end]), [['2026-12-14', '2026-12-24']]);
+  assert.equal(items(['제목 발표회 참석 안내', '가. 일시/장소: 2026. 5. 21.(목) 15:00~17:30/예시창조고', ...FOOT])[0].place, '예시창조고');
+});
+
+test('서비스 종료일과 그 전에 할 일을 나눈다', () => {
+  assert.deepEqual(items(['제목 수료증 발급 안내', '나. 서비스 종료일: 2026. 5. 29.(금) 13:00, ※ 안전한 발급을 위해 5. 28.(목)까지 발급', ...FOOT]).map(i => [i.type, i.date, i.brief]), [['event', '2026-05-29', undefined], ['submit', '2026-05-28', '발급']]);
+});
+
+test('링크 이름이 없으면 딸린 항목에서 짧게 붙인다', () => {
+  const r = parse(['제목 강연회 안내', '바. 신청: 아래 링크를 통한 온라인 신청', 'https://forms.gle/Abc', '사. 메일: http://hong@example.com', ...FOOT]);
+  assert.deepEqual(r.links, [{ url: 'https://forms.gle/Abc', label: '신청 링크' }]);
 });

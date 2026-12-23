@@ -13,7 +13,7 @@ const wd = s => '일월화수목금토'[new Date(utc(s)).getUTCDay()];
 const nice = s => (s ? `${+s.slice(0, 4) === new Date().getFullYear() ? '' : s.slice(0, 4) + '. '}${+s.slice(5, 7)}. ${+s.slice(8)}.(${wd(s)})` : '');
 const supported = 'showDirectoryPicker' in window;
 
-const S = { src: null, dest: null, data: { docs: [], removed: [] }, ready: false, srcReady: false, tab: 'todo', q: '', showDone: false,
+const S = { src: null, dest: null, data: { docs: [], removed: [] }, ready: false, srcReady: false, tab: 'todo', q: '', showDone: false, showOld: false,
   month: today().slice(0, 7), day: '', others: [], set: { started: false, keepNumber: false, opener: false }, docId: null, edit: null, opened: false };
 
 /* ---------- 상태 ---------- */
@@ -45,7 +45,7 @@ async function run(getEntries, include) {
         onProgress: (i, n) => say(`공문 정리 중 ${i}/${n}`) });
       S.others = include ? S.others.filter(n => !include.has(n)) : r.others;
       const t = new Date();
-      const ok = r.files ? `새 공문 ${r.added}건, 파일 ${r.files}개를 정리했습니다.` : '새로 정리할 공문이 없습니다.';
+      const ok = r.files ? `새 공문 ${r.added}건, 파일 ${r.files}개를 정리했습니다.` : r.reread ? `공문 ${r.reread}건의 할 일과 링크를 새로 읽었습니다.` : '새로 정리할 공문이 없습니다.';
       say(r.failed.length ? `${ok} 처리하지 못한 파일 ${r.failed.length}개: ${r.failed.slice(0, 3).join(', ')}` : `${ok} (${pad(t.getHours())}:${pad(t.getMinutes())} 확인)`, r.failed.length > 0);
     });
   } catch (e) { fail(e); } finally { busy = false; render(); }
@@ -75,64 +75,101 @@ const span = i => (i.date ? `${nice(i.date)}${i.end ? ' ~ ' + nice(i.end) : ''}$
 function applyBy(s) { let t = utc(s) - 864e5; while ([0, 6].includes(new Date(t).getUTCDay())) t -= 864e5; return new Date(t).toISOString().slice(0, 10); }
 
 // 주소를 그대로 보여 주어 어디로 가는지 알고 누르게 한다
-const linkList = d => (d.links || []).map(l => ({ ...l, url: cleanUrl(l.url) })).filter(l => l.url);
+const linkList = d => (d.links || []).map(l => ({ ...l, url: cleanUrl(l.url) })).filter((l, n, a) => l.url && a.findIndex(x => x.url === l.url) === n);
 const linkHtml = (l, short) => `<a class="go" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}"><b>${esc(l.label || '링크 열기')}</b><span>${esc(short ? new URL(l.url).hostname : l.url)}</span></a>`;
 const linksOf = d => { const a = linkList(d); return a.length ? `<div class="links">${a.slice(0, 3).map(l => linkHtml(l, true)).join('')}${a.length > 3 ? `<small>외 ${a.length - 3}개는 공문을 눌러 보세요</small>` : ''}</div>` : ''; };
 
-function row(i) {
-  const late = isTodo(i) && !i.done && i.date && daysTo(due(i)) < 0, soon = i.date && !i.done && daysTo(due(i)) >= 0 && daysTo(due(i)) <= 3;
-  const extra = i.type === 'trip' && i.date && !i.done && !late ? `출장 신청은 ${nice(applyBy(i.date))}까지` : '';
-  return `<li class="item ${i.done ? 'done' : ''} ${late ? 'late' : soon ? 'soon' : ''}">
-    ${isTodo(i) ? `<label class="check"><input type="checkbox" data-act="done" data-doc="${esc(i.doc.id)}" data-id="${esc(i.id)}" ${i.done ? 'checked' : ''} ${S.ready ? '' : 'disabled'}><span>${i.type === 'trip' ? '신청함' : '완료'}</span></label>` : '<span class="check"></span>'}
-    <span class="dday">${i.date ? dday(due(i)) : '확인'}</span>
-    <div><button class="what" data-act="doc" data-id="${esc(i.doc.id)}"><b><i class="tag ${esc(i.type)}">${TYPES[i.type]}</i>${esc(i.title)}</b>
-      <span>${esc(span(i))}${i.place ? ' · ' + esc(i.place) : ''}</span>
-      <span class="from">${esc(i.doc.title)}</span>
-      ${extra ? `<span class="hint">${esc(extra)}</span>` : ''}${i.guess ? '<span class="hint">출장 표시는 없지만 참석 일정으로 보입니다. 공문을 확인하세요.</span>' : ''}${i.badDay ? '<span class="hint">공문에 적힌 날짜와 요일이 맞지 않습니다.</span>' : ''}</button>${i.done ? '' : linksOf(i.doc)}</div></li>`;
+// 제출은 마감만, 나머지는 기간을 보여 준다
+const when = i => (!i.date ? i.dateText || '날짜 확인 필요' : i.type === 'submit' ? `${i.end && daysTo(i.date) > 0 ? nice(i.date) + '부터 ' : ''}${nice(due(i))}${i.time ? ' ' + i.time : ''}까지` : span(i));
+function line(i, mixed) {
+  const late = isTodo(i) && !i.done && i.date && daysTo(due(i)) < 0;
+  const hints = [i.type === 'trip' && i.date && !i.done && !late && `출장 신청은 ${nice(applyBy(i.date))}까지`, i.guess && '출장 표시는 없지만 참석 일정으로 보입니다. 공문을 확인하세요.', i.badDay && '공문에 적힌 날짜와 요일이 서로 다릅니다. 공문을 확인하세요.'].filter(Boolean);
+  const text = `<span class="name"><i class="tag ${esc(i.type)}">${TYPES[i.type]}</i>${esc(i.brief || i.title)}${i.place ? `<small>${esc(i.place)}</small>` : ''}</span><span class="when">${esc(when(i))}${late && mixed === true ? ' <em>지남</em>' : ''}</span>`;
+  return `<li class="line ${i.done ? 'done' : ''} ${isTodo(i) ? '' : 'ref'}">${isTodo(i) ? `<label class="check"><input type="checkbox" data-act="done" data-doc="${esc(i.doc.id)}" data-id="${esc(i.id)}" ${i.done ? 'checked' : ''} ${S.ready ? '' : 'disabled'}>${text}</label>` : `<div class="check"><span></span>${text}</div>`}${hints.map(h => `<p class="hint">${esc(h)}</p>`).join('')}</li>`;
 }
 
+// 신청 기한이 지났어도 출장이 남았으면 앞으로 할 일이다. 남은 일이 없으면 가장 최근에 지난 일로 자리를 정한다.
+const urgent = items => { const l = items.filter(i => isTodo(i) && !i.done && i.date).sort(byDue); return l.find(i => daysTo(due(i)) >= 0) || l.at(-1); };
+
+/** 공문 하나를 한 묶음으로: 남은 날, 제목, 할 일, 참고 일정, 링크 */
+function card(d, items, mark, note = '') {
+  const first = urgent(items), n = first && daysTo(due(first));
+  const all = items.filter(isTodo), todo = all.length > 5 ? all.slice(0, 4) : all, rest = all.slice(todo.length), ref = items.filter(i => !isTodo(i)), many = ref.length > 3 && todo.length > 0;
+  const row = i => line(i, n >= 0);
+  const more = (name, list) => `<details><summary>${name} ${list.length}개</summary><ul class="lines-list">${list.map(row).join('')}</ul></details>`;
+  return `<li class="item ${first ? (n < 0 ? 'late' : n <= 3 ? 'soon' : '') : ''}"><span class="dday">${mark || (first ? dday(due(first)) : '')}</span>
+    <div><button class="what" data-act="doc" data-id="${esc(d.id)}"><b>${esc(d.title)}</b><span class="from">${esc([d.sender, d.received ? `접수 ${nice(d.received)}` : ''].filter(Boolean).join(' · '))}</span></button>
+      ${note ? `<p class="hint">${esc(note)}</p>` : ''}
+      ${items.length ? `<ul class="lines-list">${todo.map(row).join('')}${many ? '' : ref.map(row).join('')}</ul>` : ''}
+      ${rest.length ? more('할 일 더 보기', rest) : ''}${many ? more('참고 일정', ref) : ''}
+      ${linksOf(d)}</div></li>`;
+}
+
+// 달력 칸에는 앞의 [협조]나 연도를 빼고 무슨 일인지부터 보이게 적는다
+const short = t => t.replace(/^(?:\s*(?:\[[^\]]*\]|\([^)]*\)|20\d\d\s*학년도|20\d\d\s*년도?|20\d\d(?=\s)|경기도교육청(?=\s)))+\s*/, '') || t;
+// '당첨자 발표'처럼 이름만으로 모를 일에는 공문 제목을 덧붙인다
+const named = i => { const t = short(i.title); return t.length < 26 && !i.doc.title.includes(t.slice(0, 6)) ? [t + i.note, short(i.doc.title)].join(' · ') : t + i.note; };
+const RANK = { submit: 0, trip: 1, event: 2 }, SHOWN = 4;
 function calendar() {
   const [y, m] = S.month.split('-').map(Number);
-  const first = new Date(Date.UTC(y, m - 1, 1)), n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const first = new Date(Date.UTC(y, m - 1, 1)), n = new Date(Date.UTC(y, m, 0)).getUTCDate(), lead = first.getUTCDay();
   const items = allItems().filter(i => i.date);
-  let cells = '<span></span>'.repeat(first.getUTCDay());
-  for (let d = 1; d <= n; d++) {
-    const s = `${S.month}-${pad(d)}`, on = items.filter(i => (i.type === 'submit' ? due(i) === s : i.date <= s && s <= due(i)));
-    const names = on.map(i => `${TYPES[i.type]} ${i.title}`).join(', ');
-    cells += `<button data-act="day" data-v="${s}" class="${s === today() ? 'today' : ''} ${s === S.day ? 'sel' : ''}" aria-label="${m}월 ${d}일 ${esc(names || '일정 없음')}" title="${esc(names)}">${d}<em>${['submit', 'trip', 'event'].filter(t => on.some(i => i.type === t && !i.done)).map(t => `<i class="${t}"></i>`).join('')}</em></button>`;
+  let cells = '';
+  for (let k = 0; k < Math.ceil((lead + n) / 7) * 7; k++) {
+    const s = new Date(Date.UTC(y, m - 1, 1 - lead + k)).toISOString().slice(0, 10), [, mm, d] = s.split('-').map(Number);
+    // 제출은 마감일에만, 일주일 넘는 일정은 시작하는 날과 끝나는 날에만 적는다
+    const on = items.map(i => {
+      const end = due(i), long = i.type !== 'submit' && (utc(end) - utc(i.date)) / 864e5 > 7;
+      if (i.type === 'submit' ? end !== s : long ? s !== i.date && s !== end : !(i.date <= s && s <= end)) return null;
+      return { ...i, note: long ? (s === end ? ' 끝' : ' 시작') : '' };
+    }).filter(Boolean).sort((a, b) => !!a.done - !!b.done || RANK[a.type] - RANK[b.type] || (a.time || '').localeCompare(b.time || ''));
+    const list = on.length > SHOWN + 1 ? on.slice(0, SHOWN) : on;
+    const chip = i => `<button class="chip ${i.type} ${i.done ? 'done' : ''}" data-act="doc" data-id="${esc(i.doc.id)}" title="${esc(`${i.doc.title}\n${TYPES[i.type]}: ${i.brief || i.title} ${when(i)}`)}"><span><b>${TYPES[i.type]}${i.type === 'trip' && i.time && s === i.date ? ' ' + esc(i.time) : ''}</b> ${esc(named(i))}</span></button>`;
+    cells += `<div class="day ${mm !== m ? 'out' : ''} ${s < today() ? 'past' : ''} ${s === today() ? 'today' : ''} ${s === S.day ? 'sel' : ''}" data-act="day" data-v="${s}"><button class="date" data-act="day" data-v="${s}" aria-label="${mm}월 ${d}일 ${on.length ? `${on.length}건` : '일정 없음'}">${mm !== m ? `${mm}. ` : ''}${d}${s === today() ? '<span> 오늘</span>' : ''}</button>${list.map(chip).join('')}${on.length > list.length ? `<button class="plus" data-act="day" data-v="${s}">${on.length - list.length}건 더</button>` : ''}</div>`;
   }
   return `<section class="cal" aria-label="달력"><div class="cal-head"><button data-act="month" data-v="-1" aria-label="이전 달">‹</button><h2>${y}년 ${m}월</h2><button data-act="month" data-v="1" aria-label="다음 달">›</button></div>
-    <div class="grid week">${[...'일월화수목금토'].map(x => `<span>${x}</span>`).join('')}</div><div class="grid">${cells}</div>
-    <p class="legend"><i class="submit"></i>제출 <i class="trip"></i>출장 <i class="event"></i>일정</p></section>`;
+    <div class="grid week">${[...'일월화수목금토'].map(x => `<span>${x}</span>`).join('')}</div><div class="grid days">${cells}</div></section>`;
 }
 
 // 기한이 없어 할 일로 잡히지 않은 링크 공문
 const linkOnly = d => !d.checked && d.status === 'ok' && !d.missing.length && linkList(d).length > 0 && !d.items.some(isTodo);
 
+const byDue = (a, b) => (due(a) || '').localeCompare(due(b) || '') || (a.time || '').localeCompare(b.time || '');
 function todoView() {
-  const sort = (a, b) => (due(a) || '').localeCompare(due(b) || '') || (a.time || '').localeCompare(b.time || '');
-  const items = allItems(), open = items.filter(i => !i.done);
-  const sec = (name, list, note = '') => (list.length ? `<section><h2>${name} <small>${list.length}</small></h2>${note ? `<p class="note">${note}</p>` : ''}<ul>${list.map(row).join('')}</ul></section>` : '');
+  const sec = (name, list, note = '', count = list.length) => (list.length ? `<section><h2>${name} <small>${count}</small></h2>${note ? `<p class="note">${note}</p>` : ''}<ul>${list.join('')}</ul></section>` : '');
+  const own = (d, keep) => d.items.filter(keep).map(i => ({ ...i, doc: d })).sort(byDue);
+  const docs = S.data.docs;
   let left;
   if (S.day) {
-    const on = items.filter(i => i.date && i.date <= S.day && S.day <= due(i)).sort(sort);
-    left = `<p class="filter">${nice(S.day)} 일정만 보는 중 <button data-act="day" data-v="${S.day}">전체 보기</button></p>` + (sec(nice(S.day), on) || '<p class="empty">이날은 일정이 없습니다.</p>');
+    const on = docs.map(d => [d, own(d, i => i.date && i.date <= S.day && S.day <= due(i))]).filter(x => x[1].length);
+    left = `<p class="filter">${nice(S.day)} 일정만 보는 중 <button data-act="day" data-v="${S.day}">전체 보기</button></p>` + (sec(nice(S.day), on.map(([d, l]) => card(d, l))) || '<p class="empty">이날은 일정이 없습니다.</p>');
   } else {
-    const t = open.filter(i => isTodo(i) && i.date).sort(sort), n = i => daysTo(due(i));
-    const check = S.data.docs.filter(d => !d.checked && (d.missing.length || d.status !== 'ok'));
-    const linked = S.data.docs.filter(linkOnly);
-    const why = d => (d.status === 'unread' ? '본문을 읽지 못했습니다. 공문을 열어 직접 입력하세요.' : d.status === 'nobody' ? '본문 파일 없이 첨부만 있습니다.' : `${d.missing.join(', ')}을 찾지 못했습니다.`);
-    const events = open.filter(i => i.type === 'event' && i.date && daysTo(due(i)) >= 0).sort(sort);
-    const done = items.filter(i => i.done).sort((a, b) => sort(b, a));
-    left = sec('기한이 지났습니다', t.filter(i => n(i) < 0)) + sec('7일 안에 할 일', t.filter(i => n(i) >= 0 && n(i) <= 7)) + sec('그다음 할 일', t.filter(i => n(i) > 7)) +
-      sec('날짜 없는 할 일', open.filter(i => isTodo(i) && !i.date)) +
-      (check.length ? `<section><h2>직접 확인할 공문 <small>${check.length}</small></h2><ul>${check.map(d => `<li class="item"><span class="check"></span><span class="dday">확인</span><div><button class="what" data-act="doc" data-id="${esc(d.id)}"><b>${esc(d.title)}</b><span>${esc(why(d))}</span></button>${linksOf(d)}</div></li>`).join('')}</ul></section>` : '') +
-      (linked.length ? `<section><h2>링크가 있는 공문 <small>${linked.length}</small></h2><ul>${linked.map(d => `<li class="item"><span class="check"></span><span class="dday">링크</span><div><button class="what" data-act="doc" data-id="${esc(d.id)}"><b>${esc(d.title)}</b><span>기한은 찾지 못했습니다.</span></button>${linksOf(d)}</div></li>`).join('')}</ul></section>` : '') +
-      sec('참고 일정', events) +
-      (done.length ? `<button data-act="toggle-done">${S.showDone ? '완료한 일 숨기기' : `완료한 일 ${done.length}건 보기`}</button>${S.showDone ? sec('완료', done) : ''}` : '');
-    if (!left) left = S.data.docs.length ? '<p class="empty">남은 할 일이 없습니다.</p>' : `<section><h2>아직 정리한 공문이 없습니다</h2><p class="note">K-에듀파인에서 이렇게 내려받으면 여기에 정리됩니다.</p>${guideBox()}</section>`;
+    const why = d => (d.checked ? '' : d.status === 'unread' ? '본문을 읽지 못했습니다. 공문을 열어 직접 입력하세요.' : d.status === 'nobody' ? '본문 파일 없이 첨부만 있습니다.' : d.missing.length ? `${d.missing.join(', ')}을 찾지 못했습니다. 공문을 확인하세요.` : '');
+    // 공문은 가장 급한 할 일을 기준으로 한 번만 나온다
+    const late = [], week = [], later = [], undated = [], check = [], linked = [], events = [], old = [];
+    const LATE = 3; // 지난 공문은 최근 것만 보이고 나머지는 접는다
+    const rows = docs.map(d => {
+      const list = own(d, i => !i.done && (isTodo(i) || (i.date && daysTo(due(i)) >= 0)));
+      return { d, list, first: urgent(list) };
+    }).sort((a, b) => byDue(a.first || a.list[0] || {}, b.first || b.list[0] || {}));
+    for (const { d, list, first } of rows) {
+      if (first) { const n = daysTo(due(first)); (n < 0 ? (why(d) || list.some(i => isTodo(i) && !i.date) ? late : old) : n <= 7 ? week : later).push(card(d, list, '', why(d))); }
+      else if (list.some(isTodo)) undated.push(card(d, list, '확인', why(d)));
+      else if (why(d)) check.push(card(d, list, '확인', why(d)));
+      else if (linkOnly(d)) linked.push(card(d, list, '링크', /신청|모집|제출|조사|설문/.test(d.title) ? '기한은 찾지 못했습니다.' : ''));
+      else if (list.length) events.push(card(d, list, '참고'));
+    }
+    old.reverse();
+    const hidden = old.length > LATE + 1 ? old.length - LATE : 0;
+    late.push(...(hidden && !S.showOld ? old.slice(0, LATE) : old));
+    const nLate = late.length + (hidden && !S.showOld ? hidden : 0);
+    const done = docs.map(d => [d, own(d, i => i.done)]).filter(x => x[1].length), nDone = done.reduce((n, x) => n + x[1].length, 0);
+    left = sec('기한이 지났습니다', late, '', nLate) + (hidden ? `<p class="filter more"><button data-act="toggle-old">${S.showOld ? '지난 공문 접기' : `지난 공문 ${hidden}건 더 보기`}</button></p>` : '') + sec('7일 안에 할 일', week) + sec('그다음 할 일', later) + sec('날짜 없는 할 일', undated) + sec('직접 확인할 공문', check) +
+      sec('링크가 있는 공문', linked) + sec('참고 일정', events) +
+      (nDone ? `<button data-act="toggle-done">${S.showDone ? '완료한 일 숨기기' : `완료한 일 ${nDone}건 보기`}</button>${S.showDone ? sec('완료', done.map(([d, l]) => card(d, l, '완료'))) : ''}` : '');
+    if (!left) left = docs.length ? '<p class="empty">남은 할 일이 없습니다.</p>' : `<section><h2>아직 정리한 공문이 없습니다</h2><p class="note">K-에듀파인에서 이렇게 내려받으면 여기에 정리됩니다.</p>${guideBox()}</section>`;
   }
-  return `<div class="split"><div>${left}</div>${calendar()}</div>`;
+  return `${docs.length ? calendar() : ''}<div id="list">${left}</div>`;
 }
 
 const docRows = () => {
@@ -228,13 +265,13 @@ function renderDoc() {
     <h3>할 일과 일정</h3>
     ${d.missing.length && !d.checked ? `<p class="hint">${esc(d.missing.join(', '))}을 찾지 못했습니다. 공문을 보고 추가하세요. <button data-act="checked">확인했음</button></p>` : ''}
     ${d.status !== 'ok' && !d.checked ? `<p class="hint">${d.status === 'nobody' ? '본문 파일이 없습니다.' : '본문 글자를 읽지 못했습니다(스캔본이나 hwp 형식).'} <button data-act="checked">확인했음</button></p>` : ''}
-    <ul class="ditems">${d.items.map(i => (S.edit === i.id ? `<li>${form(i)}</li>` : `<li><i class="tag ${esc(i.type)}">${TYPES[i.type]}</i><div><b>${esc(i.title)}</b><span>${esc(span(i))}${i.place ? ' · ' + esc(i.place) : ''}${i.done ? ' · 완료' : ''}</span>${i.source ? `<q>${esc(i.source)}</q>` : ''}</div><button data-act="edit" data-id="${esc(i.id)}">고치기</button></li>`)).join('') || '<li>찾은 일정이 없습니다.</li>'}</ul>
+    <ul class="ditems">${[...d.items].sort(byDue).map(i => (S.edit === i.id ? `<li>${form(i)}</li>` : `<li><i class="tag ${esc(i.type)}">${TYPES[i.type]}</i><div><b>${esc(i.title)}</b><span>${esc(when(i))}${i.place ? ' · ' + esc(i.place) : ''}${i.done ? ' · 완료' : ''}</span>${i.source ? `<q>${esc(i.source)}</q>` : ''}</div><button data-act="edit" data-id="${esc(i.id)}">고치기</button></li>`)).join('') || '<li>찾은 일정이 없습니다.</li>'}</ul>
     ${S.edit === 'new' ? form({ type: 'submit', title: '', date: '', end: '', time: '', place: '' }) : '<button data-act="edit" data-id="new">할 일 추가</button>'}
     ${linkOnly(d) ? '<p class="note">기한이 없는 링크 공문입니다. <button data-act="checked">확인했음</button></p>' : ''}
     ${linkList(d).length ? `<h3>링크</h3><div class="links">${linkList(d).map(l => linkHtml(l)).join('')}</div>` : ''}
-    <h3>문서 정보</h3><dl>${meta.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
     ${d.fields.length ? `<h3>주요 내용</h3><dl>${d.fields.map(f => `<dt>${esc(f.k)}</dt><dd>${esc(f.v)}</dd>`).join('')}</dl>` : ''}
     ${d.notes.length ? `<h3>유의 사항</h3><ul class="notes">${d.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+    <details><summary>문서 정보</summary><dl>${meta.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></details>
     ${d.text ? `<details><summary>본문 전체</summary><pre>${esc(d.text)}</pre></details>` : ''}
     <p class="danger"><button data-act="remove">목록에서 빼기</button> <small>정리된 폴더와 파일은 그대로 남습니다.</small></p>`;
   D.scrollTop = pos;
@@ -326,12 +363,13 @@ const acts = {
   'opener-off': async () => { await saveSet({ opener: false }); render(); settings(); say('폴더 바로 열기를 껐습니다. PC에서도 지우려면 받은 파일을 다시 실행하세요.'); },
   file: t => openFile(docOf(t.dataset.id), t.dataset.v),
   month: t => { const [y, m] = S.month.split('-').map(Number); S.month = new Date(Date.UTC(y, m - 1 + +t.dataset.v, 1)).toISOString().slice(0, 7); render(); },
-  day: t => { S.day = S.day === t.dataset.v ? '' : t.dataset.v; render(); },
+  day: t => { S.day = S.day === t.dataset.v ? '' : t.dataset.v; render(); if (S.day) $('#list').scrollIntoView({ block: 'start' }); },
+  'toggle-old': () => { S.showOld = !S.showOld; render(); },
   'toggle-done': () => { S.showDone = !S.showDone; render(); },
   include: t => run(() => listSource(S.src, S.dest), new Set([t.dataset.v])),
   edit: t => { S.edit = t.dataset.id; renderDoc(); $('#e-title')?.focus(); },
   'cancel-edit': () => { S.edit = null; renderDoc(); },
-  'del-item': t => { S.edit = null; return change(S.docId, d => { d.items = d.items.filter(i => i.id !== t.dataset.id); }); },
+  'del-item': t => { S.edit = null; return change(S.docId, d => { const i = d.items.find(x => x.id === t.dataset.id); if (i?.source) (d.dropped ||= []).push(i.source); d.items = d.items.filter(x => x !== i); }); },
   checked: () => change(S.docId, d => { d.checked = true; }),
   remove: async () => { if (!confirm('이 공문을 목록에서 뺄까요? 할 일도 함께 사라집니다. 정리된 파일은 남습니다.')) return;
     const id = S.docId; $('#dlg').close();
@@ -351,7 +389,7 @@ document.addEventListener('submit', e => {
   S.edit = null;
   change(S.docId, d => {
     const i = d.items.find(x => x.id === id);
-    if (i) Object.assign(i, v, { guess: false, badDay: false }); else d.items.push({ ...v, id: crypto.randomUUID(), done: false, source: '' });
+    if (i) Object.assign(i, v, { guess: false, badDay: false, brief: '', mine: true }); else d.items.push({ ...v, id: crypto.randomUUID(), done: false, source: '' });
   }).catch(fail);
 });
 $('#dlg').addEventListener('close', () => { S.docId = null; S.edit = null; });
