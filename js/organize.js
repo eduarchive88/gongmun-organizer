@@ -1,5 +1,5 @@
 // 공문 파일을 문서번호별로 묶어 저장할 폴더로 복사한다. 원본은 건드리지 않는다.
-import { parseFileName, parseDocument, safeName, stripCopyMark, findDates, PARSER } from './parser.js';
+import { parseFileName, parseDocument, safeName, stripCopyMark, findDates, PARSER, fillFromAttachments, needsAttachment, usefulAttachment } from './parser.js';
 import { readPages, READABLE } from './reader.js';
 import { freeName, writeFile, saveList } from './store.js';
 
@@ -21,7 +21,7 @@ const day = s => (s ? `${s.slice(0, 4)}. ${+s.slice(5, 7)}. ${+s.slice(8)}.(${'�
 export function summaryText(d) {
   const part = (name, rows) => (rows.length ? `\n■ ${name}\n${rows.join('\n')}\n` : '');
   const when = i => (!i.date ? i.dateText || '날짜 확인 필요' : i.type === 'submit' ? `${day(i.end || i.date)}${i.time ? ' ' + i.time : ''}까지` : `${day(i.date)}${i.end ? ' ~ ' + day(i.end) : ''}${i.time ? ' ' + i.time : ''}`);
-  const row = i => `${i.type === 'event' ? '-' : i.done ? '[v]' : '[ ]'} ${when(i)}  ${i.type === 'event' ? '' : TYPES[i.type] + ' | '}${i.title}${i.place ? ' | ' + i.place : ''}`;
+  const row = i => `${i.type === 'event' ? '-' : i.done ? '[v]' : '[ ]'} ${when(i)}  ${i.type === 'event' ? '' : TYPES[i.type] + ' | '}${i.title}${i.place ? ' | ' + i.place : ''}${i.from ? ' | 첨부에서 찾음' : ''}`;
   const sorted = [...d.items].sort((a, b) => (a.end || a.date || '9').localeCompare(b.end || b.date || '9'));
   const todo = sorted.filter(i => i.type !== 'event'), info = [['보낸 곳', d.sender], ['공문번호', d.docNo], ['시행일', day(d.issued)], ['접수번호', d.recvNo], ['접수일', day(d.received)], ['전화', d.phone], ['업무 표시', d.flags.join(', ')]];
   return '\ufeff' + (`${d.title}\n` + part('할 일', todo.length ? todo.map(row) : ['없음']) +
@@ -49,6 +49,18 @@ async function readBody(file, ext, today) {
   } catch (e) { console.warn('본문 읽기 실패', e); return { ...EMPTY, status: 'unread' }; }
 }
 
+/** 본문에 날짜가 모자라면 첨부에서 찾아 채운다. files: [{name, ext, getFile}] */
+async function lookInside(r, files, school, today) {
+  if (r.status !== 'ok' || !needsAttachment(r)) return;
+  const atts = [];
+  for (const f of files.filter(f => READABLE.includes(f.ext) && usefulAttachment(f.name)).slice(0, 6)) {
+    try { atts.push({ name: f.name, pages: await readPages(await f.getFile(), f.ext, 8) }); } catch (e) { console.warn('첨부 읽기 실패', e); }
+  }
+  if (!atts.length) return;
+  fillFromAttachments(r, atts, (school || '').replace(/-\s*\d+$/, ''), today);
+  for (const i of r.items) { i.id ||= crypto.randomUUID(); i.done ||= false; }
+}
+
 /** 본문에는 기관 이름만 크게 적혀 있으므로, 파일 이름에 부서까지 있으면 그것을 쓴다. */
 const withDept = (sender, full) => (full && (!sender || (full.startsWith(sender + ' ') && full.split(' ').length === 2)) ? full : sender);
 
@@ -66,16 +78,18 @@ async function refresh(dest, data, today) {
   let n = 0;
   for (const d of old) {
     const f = d.files.find(x => x.kind === 'body' && READABLE.includes(x.name.split('.').pop().toLowerCase()));
-    if (f && d.status === 'ok') try {
-      const file = await (await (await dest.getDirectoryHandle(d.folder)).getFileHandle(f.name)).getFile();
-      const { status, items, ...rest } = await readBody(file, f.name.split('.').pop().toLowerCase(), today);
+    if (f && d.status !== 'nobody') try {
+      const dir = await dest.getDirectoryHandle(d.folder), open = async name => (await dir.getFileHandle(name)).getFile(), ext = n => n.split('.').pop().toLowerCase();
+      const read = await readBody(await open(f.name), ext(f.name), today);
+      await lookInside(read, d.files.filter(x => x.kind !== 'body').map(x => ({ name: x.name, ext: ext(x.name), getFile: () => open(x.name) })), read.recvNo || d.recvNo, today);
+      const { status, items, ...rest } = read;
       if (status === 'ok') {
         const due = i => i.end || i.date, keep = d.items.filter(i => touched(i, d)), auto = d.items.filter(i => !keep.includes(i));
         const fresh = items.filter(i => !keep.some(k => (k.source && k.source === i.source) || (k.type === i.type && due(k) === due(i))) && !(d.dropped || []).includes(i.source));
         for (const i of fresh) i.done = i.type !== 'event' && auto.some(a => a.done && due(a) === due(i));
         for (const k of Object.keys(rest)) if (rest[k] !== '') d[k] = rest[k];
         d.sender = withDept(d.sender, parseFileName(f.orig || '')?.sender);
-        d.items = [...keep, ...fresh];
+        d.items = [...keep, ...fresh]; d.status = status;
         n++;
         await writeSummary(dest, d);
       }
@@ -123,6 +137,9 @@ export async function organize(dest, data, entries, opt) {
     let folder, saved = [];
     try {
       const info = body && (isNew || doc.status !== 'ok') ? await readBody(body.file, body.ext, opt.today) : null;
+      const atts = list.filter(f => f.kind !== 'body').map(f => ({ name: (f.mark ? `(${f.mark}) ` : '') + f.title, ext: f.ext, getFile: async () => f.file }));
+      if (info) await lookInside(info, atts, info.recvNo || main.key, opt.today);
+      else if (!isNew && !doc.checked) await lookInside(doc, atts, doc.recvNo || main.key, opt.today); // 첨부를 나중에 받은 공문
       if (isNew) {
         doc = { ...EMPTY, status: 'nobody', ...info, id: crypto.randomUUID(), key: main.key, fileTitle: main.title, files: [], addedAt: new Date().toISOString() };
         doc.folder = await freeName(dest, safeName(info?.title || main.title, 70), true);

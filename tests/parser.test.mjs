@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFileName, stripCopyMark, safeName, findDates, parseDocument, cleanUrl } from '../js/parser.js';
+import { parseFileName, stripCopyMark, safeName, findDates, parseDocument, cleanUrl, fillFromAttachments, needsAttachment, usefulAttachment } from '../js/parser.js';
 
 // 예시 공문은 모두 지어낸 내용이다. 한 줄 = 문자열 또는 [[x, 글자], …]
 const doc = rows => [rows.map((r, i) => (typeof r === 'string' ? [[60, r]] : r)
@@ -241,4 +241,34 @@ test('서비스 종료일과 그 전에 할 일을 나눈다', () => {
 test('링크 이름이 없으면 딸린 항목에서 짧게 붙인다', () => {
   const r = parse(['제목 강연회 안내', '바. 신청: 아래 링크를 통한 온라인 신청', 'https://forms.gle/Abc', '사. 메일: http://hong@example.com', ...FOOT]);
   assert.deepEqual(r.links, [{ url: 'https://forms.gle/Abc', label: '신청 링크' }]);
+});
+
+/* 첨부 */
+const tablePage = (before, rows) => { const page = doc(before)[0], t = table(rows, 800 - before.length * 20 + 12); page.push(...t.items); page.cells = t.cells; return [page]; };
+const fill = (body, pages, school = '예시고등학교') => fillFromAttachments(parseDocument(doc([...body, ...FOOT]), '2026-05-01'), [{ name: '일정', pages }], school, '2026-05-01');
+
+test('첨부의 표에서 우리 학교 줄만 출장으로 가져온다', () => {
+  const pages = tablePage(['강의 일정'], [['소속교', '교사명', '일시', '장소'], ['보기고', '김하나', '5. 19.(화) 09:00', '가관'], ['예시고', '이두리', '5. 20.(수) 14:00', '나관'], ['예시고', '박세찬', '5. 20.(수) 14:00', '다관']]);
+  const body = ['제목 [출장] 평가 직무연수 강사 명단 안내', '가. 연수일정: [붙임1] 참조', '2. 출장 처리 바랍니다.'];
+  const r = fill(body, pages);
+  assert.deepEqual(r.items.map(i => [i.type, i.title, i.brief, i.date, i.time, i.place, i.from]), [['trip', '평가 직무연수', '이두리', '2026-05-20', '14:00', '나관', '일정'], ['trip', '평가 직무연수', '박세찬', '2026-05-20', '14:00', '다관', '일정']]);
+  assert.deepEqual(r.missing, []);
+  assert.deepEqual(fill(body, pages, '다른고등학교').missing, ['출장 날짜']); // 다른 학교 날짜를 우리 것처럼 보이지 않는다
+});
+
+test('첨부의 신청 기간은 가져오고 설명 속 날짜는 두고 온다', () => {
+  const r = fill(['제목 교사 연수 협조 요청', '1. 붙임을 참고하시기 바랍니다.'], doc(['1. 신청 기간: 2026. 5. 6.(수) ~ 5. 13.(수) 17:00', '지난 5월 20일에는 강연이 열렸다.', '회원 정보는 2026. 12. 31.까지 보관']));
+  assert.deepEqual(r.items.map(i => [i.type, i.end, i.time]), [['submit', '2026-05-13', '17:00']]);
+});
+
+test('요일이 틀린 기한은 첨부와 견준다', () => {
+  const body = ['제목 연수 신청 안내', '가. 신청 기한: 2026. 5. 28.(월)'];
+  assert.equal(fill(body, doc(['신청 기한: 2026. 5. 18.(월) 17:00'])).items[0].other, '2026-05-18');
+  assert.equal(fill(body, doc(['신청 기한: 2026. 5. 28.(목) 17:00'])).items[0].badDay, undefined);
+});
+
+test('첨부를 볼 공문과 볼 만한 첨부', () => {
+  assert.equal(needsAttachment(parse(['제목 자료 제출', '가. 제출 기한: 2026. 5. 13.(수) 17:00', ...FOOT])), false);
+  assert.equal(needsAttachment(parse(['제목 자료 안내', '1. 붙임을 참고하시기 바랍니다.', ...FOOT])), true);
+  assert.deepEqual(['연수 운영 계획', '계획 및 신청서', '신청서', '예시 조례 일부개정조례', '학교평가 보고서'].map(usefulAttachment), [true, true, false, false, false]);
 });

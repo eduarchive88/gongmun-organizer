@@ -83,8 +83,8 @@ const linksOf = d => { const a = linkList(d); return a.length ? `<div class="lin
 const when = i => (!i.date ? i.dateText || '날짜 확인 필요' : i.type === 'submit' ? `${i.end && daysTo(i.date) > 0 ? nice(i.date) + '부터 ' : ''}${nice(due(i))}${i.time ? ' ' + i.time : ''}까지` : span(i));
 function line(i, mixed) {
   const late = isTodo(i) && !i.done && i.date && daysTo(due(i)) < 0;
-  const hints = [i.type === 'trip' && i.date && !i.done && !late && `출장 신청은 ${nice(applyBy(i.date))}까지`, i.guess && '출장 표시는 없지만 참석 일정으로 보입니다. 공문을 확인하세요.', i.badDay && '공문에 적힌 날짜와 요일이 서로 다릅니다. 공문을 확인하세요.'].filter(Boolean);
-  const text = `<span class="name"><i class="tag ${esc(i.type)}">${TYPES[i.type]}</i>${esc(i.brief || i.title)}${i.place ? `<small>${esc(i.place)}</small>` : ''}</span><span class="when">${esc(when(i))}${late && mixed === true ? ' <em>지남</em>' : ''}</span>`;
+  const hints = [i.type === 'trip' && i.date && !i.done && !late && `출장 신청은 ${nice(applyBy(i.date))}까지`, i.guess && '출장 표시는 없지만 참석 일정으로 보입니다. 공문을 확인하세요.', i.badDay && `공문에 적힌 날짜와 요일이 서로 다릅니다. ${i.other ? `첨부에는 ${nice(i.other)}로 적혀 있습니다.` : '공문을 확인하세요.'}`].filter(Boolean);
+  const text = `<span class="name"><i class="tag ${esc(i.type)}">${TYPES[i.type]}</i>${esc(i.brief || i.title)}${i.place ? `<small>${esc(i.place)}</small>` : ''}${i.from ? '<small>첨부파일에서 찾은 날짜</small>' : ''}</span><span class="when">${esc(when(i))}${late && mixed === true ? ' <em>지남</em>' : ''}</span>`;
   return `<li class="line ${i.done ? 'done' : ''} ${isTodo(i) ? '' : 'ref'}">${isTodo(i) ? `<label class="check"><input type="checkbox" data-act="done" data-doc="${esc(i.doc.id)}" data-id="${esc(i.id)}" ${i.done ? 'checked' : ''} ${S.ready ? '' : 'disabled'}>${text}</label>` : `<div class="check"><span></span>${text}</div>`}${hints.map(h => `<p class="hint">${esc(h)}</p>`).join('')}</li>`;
 }
 
@@ -264,8 +264,8 @@ function renderDoc() {
     <button class="where" data-act="open" data-id="${esc(d.id)}">${FOLDER}<span><small>저장된 위치</small>저장할 폴더 ‘${esc(S.dest?.name || '')}’ › ${esc(d.folder)}</span><b>${S.set.opener ? '폴더 열기' : '폴더 열기 켜기'}</b></button>
     <h3>할 일과 일정</h3>
     ${d.missing.length && !d.checked ? `<p class="hint">${esc(d.missing.join(', '))}을 찾지 못했습니다. 공문을 보고 추가하세요. <button data-act="checked">확인했음</button></p>` : ''}
-    ${d.status !== 'ok' && !d.checked ? `<p class="hint">${d.status === 'nobody' ? '본문 파일이 없습니다.' : '본문 글자를 읽지 못했습니다(스캔본이나 hwp 형식).'} <button data-act="checked">확인했음</button></p>` : ''}
-    <ul class="ditems">${[...d.items].sort(byDue).map(i => (S.edit === i.id ? `<li>${form(i)}</li>` : `<li><i class="tag ${esc(i.type)}">${TYPES[i.type]}</i><div><b>${esc(i.title)}</b><span>${esc(when(i))}${i.place ? ' · ' + esc(i.place) : ''}${i.done ? ' · 완료' : ''}</span>${i.source ? `<q>${esc(i.source)}</q>` : ''}</div><button data-act="edit" data-id="${esc(i.id)}">고치기</button></li>`)).join('') || '<li>찾은 일정이 없습니다.</li>'}</ul>
+    ${d.status !== 'ok' && !d.checked ? `<p class="hint">${d.status === 'nobody' ? '본문 파일이 없습니다.' : '본문 글자를 읽지 못했습니다(스캔본이거나 잠긴 파일).'} <button data-act="checked">확인했음</button></p>` : ''}
+    <ul class="ditems">${[...d.items].sort(byDue).map(i => (S.edit === i.id ? `<li>${form(i)}</li>` : `<li><i class="tag ${esc(i.type)}">${TYPES[i.type]}</i><div><b>${esc(i.title)}</b><span>${esc(when(i))}${i.place ? ' · ' + esc(i.place) : ''}${i.done ? ' · 완료' : ''}</span>${i.source ? `<q>${esc(i.source)}</q>` : ''}${i.from ? `<small>첨부에서 찾음: ${esc(i.from)}</small>` : ''}</div><button data-act="edit" data-id="${esc(i.id)}">고치기</button></li>`)).join('') || '<li>찾은 일정이 없습니다.</li>'}</ul>
     ${S.edit === 'new' ? form({ type: 'submit', title: '', date: '', end: '', time: '', place: '' }) : '<button data-act="edit" data-id="new">할 일 추가</button>'}
     ${linkOnly(d) ? '<p class="note">기한이 없는 링크 공문입니다. <button data-act="checked">확인했음</button></p>' : ''}
     ${linkList(d).length ? `<h3>링크</h3><div class="links">${linkList(d).map(l => linkHtml(l)).join('')}</div>` : ''}

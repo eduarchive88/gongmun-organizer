@@ -225,7 +225,7 @@ function findLinks(groups, extra) {
 /* ---------- 본문 ---------- */
 
 /** 해석 방법이 좋아지면 올린다. 예전에 정리한 공문을 이 번호로 가려 다시 읽는다. */
-export const PARSER = 2;
+export const PARSER = 3;
 
 const FLAG_NAMES = ['제출', '연수신청', '출장', '자료집계', '데이터취합', '자체계획수립', '위원회심의', '교육과정반영', '자체연수', '의견조사'];
 const OUTLINE = /^(?:\d{1,2}[.)]|[가-하][.)]|[(（](?:\d{1,2}|[가-하])[)）]|[①-⑳]|[-–•·∙○◦ㅇ□■▪❍❏◆◇◎●▣▢☐※*▶▷►➤☞√\uE000-\uF8FF])\s*/;
@@ -325,7 +325,7 @@ function cellContext(table, c) {
   let left = row.filter(x => x.x1 <= c.x0 + 3 && !dated(x.t) && /[가-힣a-z]/i.test(x.t)).at(-1);
   // 왼쪽도 날짜면 나란한 일정표이므로 위 칸이 이름이다
   if (!isHead && row.some(x => dated(x.t)) && head && !(left && /^비고$/.test(head)) && !dated(headOf(c).t)) left = headOf(c);
-  const placeCell = isHead && row.find(x => /장소/.test(headOf(x)?.t || ''));
+  const placeCell = isHead && row.find(x => /장소/.test(headOf(x)?.t || '') || table.cells.some(h => /^\S{0,4}장소$/.test(nospace(h.t)) && above(h, x)));
   const placeKey = table.cells.find(x => /^(?:장소|개최장소|연수장소|교육장소)$/.test(nospace(x.t)));
   const place = placeCell?.t || (!isHead && placeKey && table.cells.filter(x => beside(x, placeKey) && x.x0 >= placeKey.x1 - 3).sort((a, b) => a.x0 - b.x0)[0]?.t) || '';
   // 시각이 다른 칸에 있으면 가장 이른 것
@@ -411,8 +411,8 @@ function joinLines(lines, whole, corpus) {
   return out;
 }
 
-/** @param pages 글자 조각  @param today 시행일을 못 찾을 때의 기준일(YYYY-MM-DD) */
-export function parseDocument(pages, today) {
+/** @param pages 글자 조각  @param today 시행일을 못 찾을 때의 기준일(YYYY-MM-DD)  @param as 첨부를 읽을 때 본문에서 가져올 {title} */
+export function parseDocument(pages, today, as) {
   const lines = buildLines(pages);
   const all = lines.map(l => l.t).join('\n');
   const issued = numbered(all, '(?:^|\\n)시\\s*행');
@@ -444,6 +444,8 @@ export function parseDocument(pages, today) {
     }
   }
 
+  if (as) title = as.title;
+
   // 업무 표시 표 (제출·출장 …에 ○)
   const flagAt = lines.findIndex(l => FLAG_NAMES.filter(n => nospace(l.t).includes(n)).length >= 4);
   const flags = [];
@@ -465,7 +467,7 @@ export function parseDocument(pages, today) {
   // 날짜만 덩그러니 적힌 마지막 줄은 보낸 날이다
   const lone = lines.filter((l, i) => i >= from && ONLY_DATE.test(l.t)).at(-1);
   const sentOn = issued.date || signedOn(all) || (lone && findDates(lone.t, today)[0]?.iso) || '';
-  const base = sentOn || received.date || guessBase(all, today);
+  const base = as ? today : sentOn || received.date || guessBase(all, today);
 
   const real = l => l !== lone && !ONLY_DATE.test(l.t) && !/(?:전결|대결)\s*20\d{2}\s*\./.test(l.t) && !/^(?:발신일|발송일|시행일|문서일)자?\s*[:：]/.test(l.t) && !/^본\s*문서는/.test(l.t) && !/^\S{2,16}(교육감|교육장|학교장|장관|원장|관장|센터장|이사장|총장)(\s*\(?직인.*)?$/.test(l.t);
   const beforeAttach = ls => { const at = ls.findIndex(l => /^붙\s*임/.test(l.t)); return at >= 0 ? at : ls.length; };
@@ -617,7 +619,7 @@ export function parseDocument(pages, today) {
   const kept = [];
   for (const it of items) {
     const due = x => x.end || x.date || x.dateText;
-    const same = kept.find(k => k.type === it.type && due(k) === due(it) && (k.title === it.title || (it.type === 'submit' ? !(k.fromCell && it.fromCell) && !(k.key && it.key && k.key !== it.key) && !(k.time && it.time && k.time !== it.time && k.verb !== it.verb) : k.date === it.date && !k.prose !== !it.prose)));
+    const same = kept.find(k => !(as && k.fromCell && it.fromCell && k.source !== it.source) && k.type === it.type && due(k) === due(it) && (k.title === it.title || (it.type === 'submit' ? !(k.fromCell && it.fromCell) && !(k.key && it.key && k.key !== it.key) && !(k.time && it.time && k.time !== it.time && k.verb !== it.verb) : k.date === it.date && !k.prose !== !it.prose)));
     if (!same) kept.push(it);
     else if (same.prose && !it.prose) Object.assign(same, it); // 문장보다 '일시: …' 줄이 정확하다
     else if (it.fromCell && !same.fromCell) Object.assign(same, it);
@@ -654,4 +656,58 @@ export function parseDocument(pages, today) {
     text: textLines.map(l => l.t).join('\n'),
     readable: nospace(all).length > 30,
   };
+}
+
+/* ---------- 첨부 ---------- */
+
+// 날짜가 많아도 할 일과는 상관없는 첨부
+const NOT_PLAN = /조례|규칙|규정|법령|보고서|회의록|협의록|자료(?:집|\b|[(（.]|$)|웹진|기본계획|대장|책자|시설안내|가이드북|매뉴얼/;
+const FORM = /양식|서식|신청서|동의서|점검표/;
+export const usefulAttachment = name => !NOT_PLAN.test(name) && (!FORM.test(name) || /계획|안내|일정|요강|공고|명단/.test(name));
+
+/** 본문만으로 모자란 공문인지: 날짜를 못 찾았거나, 할 일이 없거나, 시각이 빠졌거나, 요일이 틀렸을 때 */
+export const needsAttachment = r => r.missing.length > 0 || !r.items.some(i => i.type !== 'event') || r.items.some(i => i.type !== 'event' && i.date && (i.badDay || !i.time));
+
+const ATT_LABEL = /^[^가-힣A-Za-z0-9(（\[【<]*(?:(?:\d{1,2}|[가-하])[.)]\s*)?[(（\[【<]?\s*([가-힣][가-힣\s·]{1,16}?)\s*[)）\]】>]?\s*[:：]?\s*(?=[~∼〜～'‘’"“(（]?\s*\d)/;
+const ATT_SUBMIT = /^(?:참가|참석|참여|수강|연수|추가|서류|온라인|원서|지원|신청서?|접수|제출|모집|설문|조사|의견|응답|등록|입력|회신|응모|공모|자료|결과|수요조사|및)*(?:신청|접수|제출|모집|지원|설문|조사|응답|참여|등록|입력|회신|응모|공모|수렴)(?:기간|기한|마감일?|일정|일시|일자|일)$/;
+const ATT_WHEN = /^(?:연수|교육|행사|운영|개최|출장|회의|협의회|강의)?(?:일시|기간|일정|일자)$/;
+
+/**
+ * 본문에 없는 날짜를 첨부에서 채운다. 기한·일시라고 또렷이 적힌 줄과 우리 학교 이름이 있는 표의 줄만 믿는다.
+ * @param r 본문을 읽은 결과(고쳐 쓴다)  @param atts [{name, pages}]  @param school 받은 학교 (예: 예시고등학교)
+ */
+export function fillFromAttachments(r, atts, school, today) {
+  const due = i => i.end || i.date, needTrip = r.missing.includes('출장 날짜'), empty = !r.items.length, found = [];
+  const short = school.replace(/(초등|중|고등)학교$/, (_, k) => k[0]), mine = t => school.length > 3 && (t.includes(school) || new RegExp(`(?:^|[^가-힣])${short}(?![가-힣])`).test(t));
+  for (const a of atts) {
+    const p = parseDocument(a.pages, r.issued || today, { title: r.title });
+    for (const i of p.items) if (i.date) found.push({ ...i, from: a.name, label: found.some(o => o.from === a.name && o.source === i.source) ? '' : nospace(i.source.match(ATT_LABEL)?.[1] || '') }); // 한 줄에 날짜가 여럿이면 이름 바로 뒤의 것만
+  }
+  const once = l => l.filter((i, n) => l.findIndex(o => due(o) === due(i) && o.date === i.date && (o.row || '') === (i.row || '')) === n);
+  const submits = found.filter(i => i.type === 'submit' && ATT_SUBMIT.test(i.label)), whens = found.filter(i => i.type !== 'submit' && ATT_WHEN.test(i.label));
+  const put = l => { for (const { label, row, guess, ...i } of l) r.items.push(i); };
+
+  for (const b of r.items) {
+    if (b.type === 'event' || !b.date) continue;
+    const same = b.type === 'submit' ? submits : whens;
+    if (!b.time) { const t = same.find(i => i.time && due(i) === due(b) && (b.type === 'submit' || i.date === b.date)); if (t) b.time = t.time; }
+    // 날짜와 요일이 어긋난 공문은 첨부에 맞는 날짜가 있는지 본다
+    if (b.badDay && same.some(i => !i.badDay && due(i) === due(b))) delete b.badDay;
+    const other = b.badDay ? [...new Set(same.filter(i => !i.badDay).map(due))] : [];
+    if (other.length === 1 && other[0] !== due(b)) b.other = other[0];
+  }
+  if (!r.items.some(i => i.type === 'submit') && submits.length) {
+    put(once(submits).slice(0, 3));
+    r.missing = r.missing.filter(m => !/기한/.test(m));
+  }
+  if (needTrip) {
+    const title = topic(r.title).replace(/\s+(?:(?:연수\s*)?강사|참석자|참가자|대상자)?\s*명단(?:\s*및\s.*)?$/, '');
+    const rows = found.filter(i => mine(i.source) && !ATT_LABEL.test(i.source)).map(i => {
+      const row = i.source.replace(/\s*[:：].*$/, '').split(/\s+-\s+/).filter(x => !mine(x)).join(' ');
+      return { ...i, type: 'trip', title, brief: row, row };
+    });
+    const trips = rows.length ? rows : whens.map(i => ({ ...i, type: 'trip', title }));
+    if (trips.length) { put(once(trips).slice(0, 10)); r.missing = r.missing.filter(m => m !== '출장 날짜'); }
+  } else if (empty && whens.length) put(once(whens).slice(0, 2));
+  return r;
 }

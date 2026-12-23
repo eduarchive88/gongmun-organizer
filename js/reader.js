@@ -1,7 +1,8 @@
 // 파일 → 글자 조각. 모두 브라우저 안에서 처리한다.
 import { unzipSync, strFromU8 } from '../vendor/fflate.js';
+import { readHwp } from './hwp.js';
 
-export const READABLE = ['pdf', 'hwpx'];
+export const READABLE = ['pdf', 'hwpx', 'hwp'];
 let pdfjs;
 
 /** 표의 칸: 칸마다 글자를 가두는 사각형(clip)이 그려져 있어 그 좌표를 쓴다. → [[x0,y0,x1,y1]] */
@@ -25,7 +26,7 @@ async function readCells(page) {
   return [...out.values()];
 }
 
-async function readPdf(buf) {
+async function readPdf(buf, max) {
   if (!pdfjs) {
     pdfjs = await import('../vendor/pdfjs/pdf.min.mjs');
     pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
@@ -34,7 +35,7 @@ async function readPdf(buf) {
     cMapPacked: true, isEvalSupported: false, disableFontFace: true, verbosity: 0 });
   try {
     const pdf = await task.promise, pages = [];
-    for (let i = 1; i <= Math.min(pdf.numPages, 30); i++) {
+    for (let i = 1; i <= Math.min(pdf.numPages, max); i++) {
       const page = await pdf.getPage(i), { items } = await page.getTextContent();
       const out = items.filter(t => t.str !== undefined).map(t => ({ x: t.transform[4], y: t.transform[5], w: t.width, h: t.height, s: t.str }));
       out.links = (await page.getAnnotations().catch(() => [])).filter(a => a.url).map(a => ({ url: a.url, y: a.rect[1] }));
@@ -81,7 +82,7 @@ function readHwpx(buf) {
   return [items];
 }
 
-export async function readPages(file, ext) {
+export async function readPages(file, ext, max = 30) {
   const buf = await file.arrayBuffer();
-  return ext === 'pdf' ? readPdf(buf) : readHwpx(buf);
+  return ext === 'pdf' ? readPdf(buf, max) : ext === 'hwp' ? readHwp(buf) : readHwpx(buf);
 }
