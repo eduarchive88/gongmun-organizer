@@ -284,6 +284,14 @@ const launch = (folder, file) => { location.href = file ? `gongmun://file/${enco
 // PC 프로그램으로 여는 형식. helper/open-folder-setup.cmd의 목록과 같아야 한다
 const RUN = /\.(?:hwp|hwpx|hml|cell|show|xls|xlsx|csv|doc|docx|ppt|pptx|rtf|txt|pdf|html|htm|zip|png|jpg|jpeg|gif|bmp|webp|mp4|avi|mov|wmv|mp3|wav|m4a)$/i;
 
+/* ---------- 앱으로 설치 (설정에만 둔다) ---------- */
+let installer = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; });
+const appSaid = t => { const p = $('#app-said'); if (p) { p.textContent = t; p.hidden = false; } };
+addEventListener('appinstalled', () => { installer = null; appSaid('설치했습니다. 바탕 화면의 ‘공문 정리함’으로 여세요.'); });
+const appBox = () => (matchMedia('(display-mode: standalone)').matches ? '' : `<section class="band" id="app"><h3><small>선택</small>바탕 화면에 앱으로 설치</h3>
+    <div class="reset"><p>아이콘으로 바로 열고, 폴더 연결도 유지돼요.</p><button data-act="install">설치</button></div><p class="note" id="app-said" role="status" hidden></p></section>`);
+
 const link = (url, icon, name, badge = '') => `<a href="${url}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${name}${badge}</a>`;
 const FOOTER = `<footer><p>경기도 지구과학 교사 <b>뀨짱</b>이 만들었어요</p><nav aria-label="만든 사람 링크">
   ${link('https://open.kakao.com/o/s7hVU65h', '<path d="M12 3C6.5 3 2 6.6 2 11c0 2.8 1.8 5.3 4.6 6.7L5.6 21.5l4.2-2.7c.7.1 1.5.2 2.2.2 5.5 0 10-3.6 10-8s-4.5-8-10-8z" fill="#fae100" stroke="#3b1e1e" stroke-width="1"/>', '문의하기')}
@@ -346,6 +354,7 @@ function settings() {
     <section class="band b2" id="guide"><h3><i>2단계</i>K-에듀파인에서 공문 내려받기</h3>${guideBox()}</section>
     ${nameBox()}
     ${S.dest ? openerBox() : ''}
+    ${appBox()}
     <section class="band"><h3>처음부터 다시 설정</h3>
     <div class="reset"><p>정리된 파일과 할 일은 남습니다.</p><button data-act="reset">설정 초기화</button></div></section>
     ${FOOTER}`;
@@ -420,6 +429,12 @@ const acts = {
   reset: () => reset(),
   // 켠 사람은 탐색기로, 아닌 사람은 켜는 방법으로 안내한다
   open: t => { if (S.set.opener) return launch(docOf(t.dataset.id).folder); settings(); $('#opener').scrollIntoView(); },
+  install: async () => {
+    if (!installer) return appSaid('이미 설치했다면 바탕 화면이나 시작 메뉴에서 여세요. 아니면 주소창 오른쪽의 설치 아이콘을 누르세요.');
+    const p = installer; installer = null; // 설치 창은 한 번만 부를 수 있다
+    await p.prompt();
+    if ((await p.userChoice)?.outcome === 'dismissed') appSaid('설치하지 않았습니다. 다시 하려면 새로고침한 뒤 누르세요.');
+  },
   'opener-show': () => { settings(); $('#opener').scrollIntoView(); },
   'opener-try': () => { launch(''); S.opened = true; settings(); $('#opener').scrollIntoView(); },
   'opener-yes': async () => { S.opened = false; await saveSet({ opener: 2 }); render(); settings(); $('#opener').scrollIntoView(); },
