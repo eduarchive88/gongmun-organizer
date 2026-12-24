@@ -30,13 +30,14 @@ async function connect() {
   S.srcReady = await allowed(S.src, 'read');
   if (S.ready) S.data = await loadList(S.dest);
   else if (S.dest) S.data = (await kvGet('cache')) || S.data;
+  await watch();
 }
 
 let busy = false;
 async function run(getEntries, include) {
   if (busy) return;
   if (!S.ready) { say('먼저 저장할 폴더를 연결하세요.', true); return; }
-  busy = true; $('#scan').disabled = true; say('공문을 확인하는 중입니다.');
+  busy = true; $('#scan').disabled = true; say('공문을 동기화하는 중입니다.');
   try {
     await locked(async () => {
       const entries = await getEntries();
@@ -45,12 +46,30 @@ async function run(getEntries, include) {
         onProgress: (i, n) => say(`공문 정리 중 ${i}/${n}`) });
       S.others = include ? S.others.filter(n => !include.has(n)) : r.others;
       const t = new Date();
-      const ok = r.files ? `새 공문 ${r.added}건, 파일 ${r.files}개를 정리했습니다.` : r.reread ? `공문 ${r.reread}건의 할 일과 링크를 새로 읽었습니다.` : '새로 정리할 공문이 없습니다.';
-      say(r.failed.length ? `${ok} 처리하지 못한 파일 ${r.failed.length}개: ${r.failed.slice(0, 3).join(', ')}` : `${ok} (${pad(t.getHours())}:${pad(t.getMinutes())} 확인)`, r.failed.length > 0);
+      const ok = r.files ? `새 공문 ${r.added}건, 파일 ${r.files}개를 정리했습니다.` : r.reread ? `공문 ${r.reread}건의 할 일과 링크를 새로 읽었습니다.` : '새로 정리할 공문이 없습니다.', tail = include ? '' : ' 새 공문은 자동으로 동기화됩니다.';
+      say(r.failed.length ? `${ok} 처리하지 못한 파일 ${r.failed.length}개: ${r.failed.slice(0, 3).join(', ')}` : `${ok} (${pad(t.getHours())}:${pad(t.getMinutes())} 확인)${tail}`, r.failed.length > 0);
     });
   } catch (e) { fail(e); } finally { busy = false; render(); }
 }
-const scan = () => run(() => listSource(S.src, S.dest));
+// 가져올 폴더에 파일이 생기면 윈도우가 알려 준다. 폴더를 되풀이해 읽지 않아 느려지지 않는다
+let watcher = null, watched = null, waiting = false, bell = 0;
+async function watch() {
+  const src = S.srcReady ? S.src : null;
+  if (watcher && watched === src) return;
+  watcher?.disconnect(); watcher = null; watched = src;
+  if (!src || !('FileSystemObserver' in self)) return;
+  try {
+    const w = new FileSystemObserver(records => {
+      if (records.some(r => r.type === 'errored')) { w.disconnect(); if (watcher === w) watcher = null; }
+      clearTimeout(bell); bell = setTimeout(auto, 800);
+    });
+    await w.observe(src, { recursive: true });
+    watcher = w;
+  } catch (e) { console.info('폴더 알림을 쓸 수 없어 1분마다 확인합니다', e); }
+}
+
+let seen = new Set(); // 지난번 확인 때 있던 파일 이름
+const scan = () => run(async () => { const l = await listSource(S.src, S.dest); seen = new Set(l.map(e => e.name)); return l; });
 
 async function change(docId, fn) {
   if (!S.ready) { say('폴더를 다시 연결해야 고칠 수 있습니다.', true); return; }
@@ -236,7 +255,7 @@ const guideBox = () => `<ol class="guide">
   <li><p>공문 오른쪽 위 <b>디스켓</b> 누르기</p><div class="mock" aria-hidden="true"><div class="bar"><span>문서관리카드조회</span><i class="hit">${DISK}</i></div><div class="paper"><u></u><u></u><u></u></div></div></li>
   <li><p><b>본문·첨부파일</b>, <b>PDF</b> 고르고 확인</p><div class="mock" aria-hidden="true"><div class="bar"><span>파일저장</span><i class="okbtn">확인</i></div><div class="lines"><span>☑ 본문 &nbsp;☑ 첨부파일</span><span>◉ 배포(PDF 형식)</span><span>◉ (문서번호 (본문)) 제목</span></div></div></li>
   <li><p><b>가져올 폴더</b> 고르고 확인</p><div class="mock" aria-hidden="true"><div class="bar"><span>폴더 찾아보기</span></div><div class="lines"><span class="ic">${FOLDER}바탕 화면</span><span class="ic sel">${FOLDER}예: 받은 공문</span></div></div>${S.src ? `<small>내가 지정한 폴더: ‘${esc(S.src.name)}’</small>` : ''}</li>
-</ol><p class="note">저장한 뒤 이 화면으로 돌아오면 자동으로 정리됩니다. PDF로 받아야 기한과 출장을 찾을 수 있습니다.</p>`;
+</ol><p class="note">이 화면을 열어 두면 받은 공문이 자동으로 정리됩니다. PDF로 받아야 기한과 출장을 찾을 수 있습니다.</p>`;
 
 // 가장 최근에 받은 공문의 접수번호 '○○고등학교-123'에서 읽는다. 학교를 옮기면 새 학교 공문부터 바뀐다
 const mySchool = () => S.data.docs.map(d => [d.received || d.addedAt?.slice(0, 10) || '', d.recvNo?.match(/^(.+(?:학교|유치원))-\d+$/)?.[1]]).filter(x => x[1]).sort((a, b) => b[0].localeCompare(a[0]))[0]?.[1] || '';
@@ -265,6 +284,16 @@ const launch = (folder, file) => { location.href = file ? `gongmun://file/${enco
 // PC 프로그램으로 여는 형식. helper/open-folder-setup.cmd의 목록과 같아야 한다
 const RUN = /\.(?:hwp|hwpx|hml|cell|show|xls|xlsx|csv|doc|docx|ppt|pptx|rtf|txt|pdf|html|htm|zip|png|jpg|jpeg|gif|bmp|webp|mp4|avi|mov|wmv|mp3|wav|m4a)$/i;
 
+/* ---------- 앱으로 설치 ---------- */
+// 크롬·엣지는 설치한 앱의 폴더 허용을 계속 기억한다
+let installer = null;
+const isApp = () => matchMedia('(display-mode: standalone)').matches;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; if (!$('#dlg').open) render(); });
+addEventListener('appinstalled', () => { installer = null; render(); say('설치했습니다. 이제 바탕 화면이나 시작 메뉴의 ‘공문 정리함’으로 여세요.'); });
+const appBox = () => `<section class="band" id="app"><h3><small>${isApp() ? '켜짐' : '추천'}</small>앱으로 설치</h3>
+  ${isApp() ? '<p>앱으로 쓰고 있어서 폴더 연결이 계속 유지됩니다.</p>' : `<div class="reset"><p>폴더를 한 번만 허용하면 껐다 켜도 연결이 유지돼요.</p>${installer ? '<button class="primary" data-act="install">설치</button>' : ''}</div>
+  ${installer ? '' : '<p class="note">주소창 오른쪽의 설치 아이콘을 누르세요. 이미 설치했다면 바탕 화면이나 시작 메뉴의 ‘공문 정리함’으로 여세요.</p>'}`}</section>`;
+
 const link = (url, icon, name, badge = '') => `<a href="${url}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${name}${badge}</a>`;
 const FOOTER = `<footer><p>경기도 지구과학 교사 <b>뀨짱</b>이 만들었어요</p><nav aria-label="만든 사람 링크">
   ${link('https://open.kakao.com/o/s7hVU65h', '<path d="M12 3C6.5 3 2 6.6 2 11c0 2.8 1.8 5.3 4.6 6.7L5.6 21.5l4.2-2.7c.7.1 1.5.2 2.2.2 5.5 0 10-3.6 10-8s-4.5-8-10-8z" fill="#fae100" stroke="#3b1e1e" stroke-width="1"/>', '문의하기')}
@@ -282,7 +311,7 @@ function render() {
   const need = !S.ready || (S.src && !S.srcReady);
   const y = scrollY, top = $('#list')?.scrollTop || 0;
   document.body.classList.toggle('panes', S.tab === 'todo' && S.data.docs.length > 0);
-  m.innerHTML = (need ? '<div class="banner"><span>브라우저를 다시 열어 폴더 연결이 끊겼습니다. 다음부터 묻지 않게 하려면 ‘방문할 때마다 허용’을 고르세요.</span><button class="primary" data-act="reconnect">폴더 다시 연결</button></div>' : '') +
+  m.innerHTML = (need ? `<div class="banner"><span>폴더 연결을 허용해 주세요. 이때 <b>‘방문할 때마다 허용’</b>을 고르면 다음부터 묻지 않습니다.</span><button class="primary" data-act="reconnect">폴더 연결</button></div>` : installer && !S.set.noInstall ? '<div class="banner"><span><b>앱으로 설치</b>하면 폴더 연결이 끊기지 않아요. 바탕 화면에서 바로 열 수도 있어요.</span><button class="primary" data-act="install">설치</button><button data-act="no-install">괜찮아요</button></div>' : '') +
     (S.tab === 'todo' ? todoView() : docsView() + othersBox());
   scrollTo(0, y);
   if ($('#list')) $('#list').scrollTop = top;
@@ -325,6 +354,7 @@ function settings() {
   $('#dlg').innerHTML = `<div class="dlg-head"><h2>설정</h2><button data-act="close">닫기</button></div>
     <section class="band b1"><h3><i>1단계</i>폴더 정하기</h3>${folderBox(false)}</section>
     <section class="band b2" id="guide"><h3><i>2단계</i>K-에듀파인에서 공문 내려받기</h3>${guideBox()}</section>
+    ${appBox()}
     ${nameBox()}
     ${S.dest ? openerBox() : ''}
     <section class="band"><h3>처음부터 다시 설정</h3>
@@ -401,6 +431,8 @@ const acts = {
   reset: () => reset(),
   // 켠 사람은 탐색기로, 아닌 사람은 켜는 방법으로 안내한다
   open: t => { if (S.set.opener) return launch(docOf(t.dataset.id).folder); settings(); $('#opener').scrollIntoView(); },
+  install: async () => { const p = installer; installer = null; $('#dlg').close(); await p?.prompt(); render(); },
+  'no-install': async () => { await saveSet({ noInstall: true }); render(); },
   'opener-show': () => { settings(); $('#opener').scrollIntoView(); },
   'opener-try': () => { launch(''); S.opened = true; settings(); $('#opener').scrollIntoView(); },
   'opener-yes': async () => { S.opened = false; await saveSet({ opener: 2 }); render(); settings(); $('#opener').scrollIntoView(); },
@@ -450,15 +482,45 @@ document.addEventListener('submit', async e => {
     if (i) Object.assign(i, v, { guess: false, badDay: false, brief: '', mine: true }); else d.items.push({ ...v, id: crypto.randomUUID(), done: false, source: '' });
   }).catch(fail);
 });
-$('#dlg').addEventListener('close', () => { S.docId = null; S.edit = null; });
+$('#dlg').addEventListener('close', () => { S.docId = null; S.edit = null; auto(); });
+// 창 바깥을 누르면 닫는다. 글자를 끌어 고르다 바깥에서 놓은 것은 닫지 않는다
+let downOutside = false;
+const outside = e => { const r = $('#dlg').getBoundingClientRect(); return e.target === $('#dlg') && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
+$('#dlg').addEventListener('pointerdown', e => { downOutside = outside(e); });
+$('#dlg').addEventListener('click', e => {
+  if (!downOutside || !outside(e)) return;
+  const typed = S.edit || ($('#myname') && $('#myname').value.trim() !== (S.set.name || ''));
+  if (!typed || confirm('적던 내용을 저장하지 않고 닫을까요?')) $('#dlg').close();
+});
 
 // 파일을 화면에 떨어뜨렸을 때 브라우저가 이 화면을 닫고 파일을 여는 것을 막는다
 for (const n of ['dragover', 'drop']) addEventListener(n, e => e.preventDefault());
 
 /* ---------- 시작 ---------- */
-let lastAuto = 0;
-const auto = () => { if (S.ready && S.srcReady && S.set.started && !$('#dlg').open && Date.now() - lastAuto > 5000) { lastAuto = Date.now(); scan(); } };
-addEventListener('focus', auto); // 공문을 내려받고 이 화면으로 돌아오면 자동 정리
+// 화면이 열려 있는 동안 가져올 폴더를 살펴보다가 새 파일이 생기면 저절로 정리한다
+const idle = () => supported && S.ready && S.srcReady && S.set.started && !busy && !$('#dlg').open && document.activeElement?.id !== 'q';
+let checking = false;
+async function auto() {
+  if (checking || !idle()) { waiting = true; return; }
+  checking = true; waiting = false;
+  try {
+    const fresh = async () => { const l = (await listSource(S.src, S.dest)).filter(e => !seen.has(e.name)); return (await Promise.all(l.map(async e => `${e.name}|${(await e.getFile()).size}`))).sort().join('\n'); };
+    // 내려받는 중인 파일을 건드리지 않게, 2초 동안 그대로일 때 정리한다
+    for (let now = await fresh(), before = ''; now; ) {
+      if (now === before) { if (idle()) await scan(); break; }
+      before = now;
+      await new Promise(r => setTimeout(r, 2000));
+      now = await fresh();
+    }
+  } catch (e) {
+    console.warn('자동 확인 실패', e);
+    if (e.name === 'NotAllowedError') { await connect().catch(() => {}); render(); }
+  } finally { checking = false; }
+}
+addEventListener('focus', auto);
+// 평소에는 아무것도 읽지 않는다. 할 일이 밀렸을 때만, 알림이 없는 브라우저에서는 1분에 한 번 확인한다
+let ticks = 0;
+setInterval(() => { if (waiting ? idle() : !watcher && !document.hidden && ++ticks % 12 === 0) auto(); }, 5000);
 if (supported) {
   try {
     const set = await kvGet('settings');
@@ -468,4 +530,4 @@ if (supported) {
     await connect();
   } catch (e) { fail(e); }
 }
-render(); auto();
+render(); if (idle()) scan();

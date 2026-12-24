@@ -1,0 +1,24 @@
+{
+ "id": "./",
+ "name": "공문 정리함",
+ "short_name": "공문 정리함",
+ "description": "받은 공문을 공문별 폴더로 정리하고 할 일을 모아 보여 줍니다.",
+ "lang": "ko",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#ffffff",
+ "theme_color": "#ffffff",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ]
+}
