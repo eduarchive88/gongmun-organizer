@@ -229,7 +229,7 @@ const docsView = () => `<div class="search"><label for="q">공문 찾기</label>
 
 const FOLDER = '<svg viewBox="0 0 24 20" aria-hidden="true"><path d="M1 3a2 2 0 0 1 2-2h6l2 3h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" fill="currentColor"/></svg>';
 const PAGE = '<svg viewBox="0 0 16 20" aria-hidden="true"><path d="M1 1h9l5 5v13H1z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 1v5h5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
-const sample = () => (S.set.keepNumber ? '(○○고-4462 (본문) 교육청 교육과) 예산 교부 알림.pdf' : '(본문) 예산 교부 알림.pdf');
+const sample = () => (S.set.keepNumber ? '(○○학교-4462 (본문) 교육청 교육과) 예산 교부 알림.pdf' : '(본문) 예산 교부 알림.pdf');
 
 // 왼쪽에서 가져와 오른쪽에 저장한다. 설명 대신 폴더 그림으로 보여 준다.
 const row1 = (icon, t) => `<li>${icon}<span>${t}</span></li>`;
@@ -237,7 +237,7 @@ function folderBox(first) {
   const pick = (act, h) => `<div class="picked"><button data-act="${act}" ${h ? '' : 'class="primary"'}>${h ? '바꾸기' : '폴더 고르기'}</button>${h ? `<span>지정한 폴더: <b>‘${esc(h.name)}’</b></span>` : ''}</div>`;
   return `<div class="flow">
     <section class="from"><h3>${FOLDER}가져올 폴더</h3><p>공문을 내려받는 전용 폴더</p>
-      <ul class="tree">${row1(FOLDER, '예: 바탕 화면 › 받은 공문')}${row1(PAGE, '(○○고-4462 (본문) …) 예산….pdf')}${row1(PAGE, '(○○고-4470 (본문) …) 연수….pdf')}</ul>
+      <ul class="tree">${row1(FOLDER, '예: 바탕 화면 › 받은 공문')}${row1(PAGE, '(○○학교-4462 (본문) …) 예산….pdf')}${row1(PAGE, '(○○학교-4470 (본문) …) 연수….pdf')}</ul>
       <small>바탕 화면에 새 폴더를 만들어 고르세요. 다른 파일은 보지 않도록 전용 폴더만 씁니다.</small>${pick('pick-src', S.src)}
     </section>
     <div class="arrow" aria-hidden="true"><svg viewBox="0 0 40 24"><path d="M2 12h34M26 3l10 9-10 9" fill="none" stroke="currentColor" stroke-width="3"/></svg></div>
@@ -257,11 +257,11 @@ const guideBox = () => `<ol class="guide">
   <li><p><b>가져올 폴더</b> 고르고 확인</p><div class="mock" aria-hidden="true"><div class="bar"><span>폴더 찾아보기</span></div><div class="lines"><span class="ic">${FOLDER}바탕 화면</span><span class="ic sel">${FOLDER}예: 받은 공문</span></div></div>${S.src ? `<small>내가 지정한 폴더: ‘${esc(S.src.name)}’</small>` : ''}</li>
 </ol><p class="note">이 화면을 열어 두면 받은 공문이 자동으로 정리됩니다. PDF로 받아야 기한과 출장을 찾을 수 있습니다.</p>`;
 
-// 가장 최근에 받은 공문의 접수번호 '○○고등학교-123'에서 읽는다. 학교를 옮기면 새 학교 공문부터 바뀐다
+// 가장 최근에 받은 공문의 접수번호 '○○중학교-123'에서 읽는다. 학교를 옮기면 새 학교 공문부터 바뀐다
 const mySchool = () => S.data.docs.map(d => [d.received || d.addedAt?.slice(0, 10) || '', d.recvNo?.match(/^(.+(?:학교|유치원))-\d+$/)?.[1]]).filter(x => x[1]).sort((a, b) => b[0].localeCompare(a[0]))[0]?.[1] || '';
 const nameBox = () => `<section class="band"><h3><small>선택</small>우리 학교·내 이름</h3>
   <p>우리 학교: <b>${esc(mySchool() || '공문을 정리하면 자동으로 찾아요')}</b></p>
-  <p class="note">가장 최근에 받은 공문의 접수번호(예: ○○고등학교-123)에서 읽어요. 학교를 옮기면 새 학교 공문을 정리할 때 저절로 바뀌어요.</p>
+  <p class="note">유치원·초·중·고 모두 돼요. 가장 최근에 받은 공문의 접수번호(예: ○○중학교-123)에서 읽어요. 학교를 옮기면 새 학교 공문을 정리할 때 저절로 바뀌어요.</p>
   <p>이름을 넣으면 강사 명단 같은 표에서 내 일정만 보여 줍니다.</p>
   <form class="myname"><label for="myname">이름</label><input id="myname" name="myname" value="${esc(S.set.name || '')}" placeholder="예: 홍길동" autocomplete="off" maxlength="20"><button class="primary">저장</button></form>
   <p class="note" id="name-said" role="status">${S.set.name ? `‘${esc(S.set.name)}’ 선생님 일정으로 보고 있습니다.` : '이름은 이 PC에만 저장됩니다.'}</p></section>`;
