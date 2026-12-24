@@ -98,7 +98,7 @@ footer{border-top:1px solid var(--line);margin-top:28px;padding-top:18px;font-si
 .band .flow{margin:0}.band .flow section,.band .steps li,.band .ask{background:var(--bg)}.band .tree{background:var(--soft)}
 .band>:last-child{margin-bottom:0}.band .note{color:var(--sub)}
 @media(max-width:600px){dialog{padding:16px}.band{padding:16px 14px}}
-.myname{display:flex;gap:8px;align-items:center}.myname label{flex:none;font-weight:600}.myname input{max-width:220px}
+.myname{display:grid;grid-template-columns:auto minmax(0,220px) auto;gap:8px;align-items:center;justify-content:start}.myname label{font-weight:600}.myname .note{grid-column:2/-1;margin:0 0 6px}.myname button{justify-self:start}
 [hidden]{display:none!important}
 .dayhead{display:flex;justify-content:space-between;align-items:center;gap:4px;flex:none}.dayhead .plus{align-self:auto;white-space:nowrap}.chip{flex:none}
 .dayname{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding-bottom:8px;border-bottom:1px solid var(--ink)}.dayname h2{font-size:20px}

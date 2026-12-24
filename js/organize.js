@@ -49,6 +49,9 @@ async function readBody(file, ext, today) {
   } catch (e) { console.warn('본문 읽기 실패', e); return { ...EMPTY, status: 'unread' }; }
 }
 
+/** 접수번호 '예시중학교-123'에서 학교 이름만 */
+export const schoolOf = no => no?.match(/^(.+(?:학교|유치원))-\s*\d+$/)?.[1] || '';
+
 /** 본문에 날짜가 모자라면 첨부에서 찾아 채운다. files: [{name, ext, getFile}] */
 async function lookInside(r, files, school, today) {
   if (r.status !== 'ok' || !needsAttachment(r)) return;
@@ -57,7 +60,7 @@ async function lookInside(r, files, school, today) {
     try { atts.push({ name: f.name, pages: await readPages(await f.getFile(), f.ext, 8) }); } catch (e) { console.warn('첨부 읽기 실패', e); }
   }
   if (!atts.length) return;
-  fillFromAttachments(r, atts, (school || '').replace(/-\s*\d+$/, ''), today);
+  fillFromAttachments(r, atts, school, today);
   for (const i of r.items) { i.id ||= crypto.randomUUID(); i.done ||= false; }
 }
 
@@ -73,15 +76,17 @@ const touched = (i, d) => {
 };
 
 /** 해석 방법이 좋아지면, 예전에 정리한 공문도 저장된 본문에서 다시 읽는다. 완료 표시와 직접 고친 내용은 지킨다. */
-async function refresh(dest, data, today) {
-  const old = data.docs.filter(d => (d.v || 0) < PARSER);
+async function refresh(dest, data, { today, school, newSchool }) {
+  // 학교 이름을 고쳤으면 첨부 표에서 우리 학교 줄을 찾던 공문만 다시 읽는다
+  const bySchool = d => newSchool && d.files.some(f => f.kind !== 'body') && (d.missing.includes('출장 날짜') || d.dropped?.length || d.items.some(i => i.type === 'trip' && i.from));
+  const old = data.docs.filter(d => (d.v || 0) < PARSER || bySchool(d));
   let n = 0;
   for (const d of old) {
     const f = d.files.find(x => x.kind === 'body' && READABLE.includes(x.name.split('.').pop().toLowerCase()));
     if (f && d.status !== 'nobody') try {
       const dir = await dest.getDirectoryHandle(d.folder), open = async name => (await dir.getFileHandle(name)).getFile(), ext = n => n.split('.').pop().toLowerCase();
       const read = await readBody(await open(f.name), ext(f.name), today);
-      await lookInside(read, d.files.filter(x => x.kind !== 'body').map(x => ({ name: x.name, ext: ext(x.name), getFile: () => open(x.name) })), read.recvNo || d.recvNo, today);
+      await lookInside(read, d.files.filter(x => x.kind !== 'body').map(x => ({ name: x.name, ext: ext(x.name), getFile: () => open(x.name) })), school || schoolOf(read.recvNo || d.recvNo), today);
       const { status, items, ...rest } = read;
       if (status === 'ok') {
         const due = i => i.end || i.date, keep = d.items.filter(i => touched(i, d)), auto = d.items.filter(i => !keep.includes(i));
@@ -101,11 +106,11 @@ async function refresh(dest, data, today) {
 }
 
 /**
- * @param entries [{name, getFile}]  @param opt {keepNumber, include:Set(공문 형식이 아니어도 넣을 이름), today, onProgress}
+ * @param entries [{name, getFile}]  @param opt {keepNumber, school(직접 적은 학교), newSchool(학교를 고친 뒤 처음), include:Set(공문 형식이 아니어도 넣을 이름), today, onProgress}
  * @returns {{added:number, files:number, reread:number, others:string[], failed:string[]}}
  */
 export async function organize(dest, data, entries, opt) {
-  const reread = await refresh(dest, data, opt.today);
+  const reread = await refresh(dest, data, opt);
   const known = new Set([...data.removed, ...data.docs.flatMap(d => d.files.map(f => f.id))]);
   const groups = new Map(), others = [], failed = [];
   for (const e of entries) {
@@ -138,8 +143,8 @@ export async function organize(dest, data, entries, opt) {
     try {
       const info = body && (isNew || doc.status !== 'ok') ? await readBody(body.file, body.ext, opt.today) : null;
       const atts = list.filter(f => f.kind !== 'body').map(f => ({ name: (f.mark ? `(${f.mark}) ` : '') + f.title, ext: f.ext, getFile: async () => f.file }));
-      if (info) await lookInside(info, atts, info.recvNo || main.key, opt.today);
-      else if (!isNew && !doc.checked) await lookInside(doc, atts, doc.recvNo || main.key, opt.today); // 첨부를 나중에 받은 공문
+      if (info) await lookInside(info, atts, opt.school || schoolOf(info.recvNo || main.key), opt.today);
+      else if (!isNew && !doc.checked) await lookInside(doc, atts, opt.school || schoolOf(doc.recvNo || main.key), opt.today); // 첨부를 나중에 받은 공문
       if (isNew) {
         doc = { ...EMPTY, status: 'nobody', ...info, id: crypto.randomUUID(), key: main.key, fileTitle: main.title, files: [], addedAt: new Date().toISOString() };
         doc.folder = await freeName(dest, safeName(info?.title || main.title, 70), true);

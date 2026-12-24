@@ -676,9 +676,10 @@ export const onlyMine = (items, name) => {
   return items.some(my) ? items.filter(i => i.type === 'event' || i.mine || !row(i) || my(i)) : items;
 };
 
-/** 표에 적힐 만한 학교 이름: 예시여자고등학교 → 예시여자고, 예시여고 */
+/** 표에 적힐 만한 학교 이름: 예시여자고등학교 → 예시여자고, 예시여고. 직접 적은 '예시중'은 예시중학교로도 찾는다 */
 const schoolNames = school => {
-  if (!/^[가-힣A-Za-z0-9]{2,}(?:학교|유치원)$/.test(school)) return [];
+  if (!/^[가-힣A-Za-z0-9·]{2,}$/.test(school)) return [];
+  if (/.[초중고]$/.test(school)) school += { 초: '등학교', 중: '학교', 고: '등학교' }[school.at(-1)];
   const a = school.replace(/(초등|중|고등)학교$/, (_, k) => k[0]);
   const b = a.replace(/(여자|공업|상업|농업|외국어|예술|체육)(?=[중고]$)/, k => k[0]).replace(/사범대학(?:교)?(?:부설|부속)/, '사대부');
   return [...new Set([school, a, b])];

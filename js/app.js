@@ -1,6 +1,6 @@
 import { kvGet, kvSet, kvClear, allowed, ask, loadList, saveList } from './store.js';
 import { onlyMine, cleanUrl } from './parser.js';
-import { organize, listSource, writeSummary, TYPES } from './organize.js';
+import { organize, listSource, writeSummary, schoolOf, TYPES } from './organize.js';
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -14,7 +14,7 @@ const nice = s => (s ? `${+s.slice(0, 4) === new Date().getFullYear() ? '' : s.s
 const supported = 'showDirectoryPicker' in window;
 
 const S = { src: null, dest: null, data: { docs: [], removed: [] }, ready: false, srcReady: false, tab: 'todo', q: '', showDone: false, showOld: false,
-  month: today().slice(0, 7), day: '', others: [], set: { started: false, keepNumber: false, opener: false, name: '' }, docId: null, edit: null, opened: false };
+  month: today().slice(0, 7), day: '', others: [], set: { started: false, keepNumber: false, opener: false, name: '', school: '', newSchool: false }, docId: null, edit: null, opened: false };
 
 /* ---------- 상태 ---------- */
 const say = (msg, bad) => { const p = $('#status'); p.textContent = msg; p.className = bad ? 'bad' : ''; };
@@ -42,8 +42,10 @@ async function run(getEntries, include) {
     await locked(async () => {
       const entries = await getEntries();
       S.data = await loadList(S.dest);
-      const r = await organize(S.dest, S.data, entries, { keepNumber: S.set.keepNumber, include, today: today(),
+      const { school, newSchool } = S.set;
+      const r = await organize(S.dest, S.data, entries, { keepNumber: S.set.keepNumber, school, newSchool, include, today: today(),
         onProgress: (i, n) => say(`공문 정리 중 ${i}/${n}`) });
+      if (newSchool && S.set.school === school) await saveSet({ newSchool: false });
       S.others = include ? S.others.filter(n => !include.has(n)) : r.others;
       const t = new Date();
       const ok = r.files ? `새 공문 ${r.added}건, 파일 ${r.files}개를 정리했습니다.` : r.reread ? `공문 ${r.reread}건의 할 일과 링크를 새로 읽었습니다.` : '새로 정리할 공문이 없습니다.', tail = include ? '' : ' 새 공문은 자동으로 동기화됩니다.';
@@ -258,12 +260,17 @@ const guideBox = () => `<ol class="guide">
 </ol><p class="note">이 화면을 열어 두면 받은 공문이 자동으로 정리됩니다. PDF로 받아야 기한과 출장을 찾을 수 있습니다.</p>`;
 
 // 가장 최근에 받은 공문의 접수번호 '○○중학교-123'에서 읽는다. 학교를 옮기면 새 학교 공문부터 바뀐다
-const mySchool = () => S.data.docs.map(d => [d.received || d.addedAt?.slice(0, 10) || '', d.recvNo?.match(/^(.+(?:학교|유치원))-\d+$/)?.[1]]).filter(x => x[1]).sort((a, b) => b[0].localeCompare(a[0]))[0]?.[1] || '';
+const mySchool = () => S.data.docs.map(d => [d.received || d.addedAt?.slice(0, 10) || '', schoolOf(d.recvNo)]).filter(x => x[1]).sort((a, b) => b[0].localeCompare(a[0]))[0]?.[1] || '';
+const schoolSaid = () => {
+  const auto = mySchool();
+  if (S.set.school) return `직접 적은 학교로 찾고 있어요. 비우고 저장하면 자동으로 돌아가요.${auto ? ` (공문에서 찾은 학교: ${auto})` : ''}`;
+  return auto ? '받은 공문에서 자동으로 찾았어요. 틀리면 고쳐서 저장하세요.' : '비워 두면 받은 공문에서 자동으로 찾아요.';
+};
 const nameBox = () => `<section class="band"><h3><small>선택</small>우리 학교·내 이름</h3>
-  <p>우리 학교: <b>${esc(mySchool() || '공문을 정리하면 자동으로 찾아요')}</b></p>
-  <p class="note">유치원·초·중·고 모두 돼요. 가장 최근에 받은 공문의 접수번호(예: ○○중학교-123)에서 읽어요. 학교를 옮기면 새 학교 공문을 정리할 때 저절로 바뀌어요.</p>
-  <p>이름을 넣으면 강사 명단 같은 표에서 내 일정만 보여 줍니다.</p>
-  <form class="myname"><label for="myname">이름</label><input id="myname" name="myname" value="${esc(S.set.name || '')}" placeholder="예: 홍길동" autocomplete="off" maxlength="20"><button class="primary">저장</button></form>
+  <p>첨부 표에서 우리 학교와 내 일정을 찾을 때 씁니다.</p>
+  <form class="myname"><label for="myschool">학교</label><input id="myschool" name="myschool" value="${esc(S.set.school || mySchool())}" placeholder="예: ○○중학교" autocomplete="off" maxlength="30">
+  <p class="note" id="school-said" role="status">${esc(schoolSaid())}</p>
+  <label for="myname">이름</label><input id="myname" name="myname" value="${esc(S.set.name || '')}" placeholder="예: 홍길동" autocomplete="off" maxlength="20"><button class="primary">저장</button></form>
   <p class="note" id="name-said" role="status">${S.set.name ? `‘${esc(S.set.name)}’ 선생님 일정으로 보고 있습니다.` : '이름은 이 PC에만 저장됩니다.'}</p></section>`;
 
 /* ---------- 폴더 바로 열기 (선택) ---------- */
@@ -467,13 +474,23 @@ document.addEventListener('change', e => {
   if (BOXES.includes(e.target.dataset.act)) act(e.target);
 });
 document.addEventListener('input', e => { if (e.target.id === 'q') { S.q = e.target.value; $('#rows').innerHTML = docRows(); } });
+/** 학교를 고치면 첨부 표를 다시 읽는다. 폴더가 끊겨 있으면 다음 동기화 때 한다 */
+async function applySchool() {
+  while (busy) await new Promise(r => setTimeout(r, 200));
+  if (S.set.newSchool && S.ready) await (S.srcReady ? scan() : run(async () => []));
+}
 document.addEventListener('submit', async e => {
   if (e.target.matches('.myname')) {
     e.preventDefault();
-    await saveSet({ name: e.target.myname.value.replace(/\s+/g, '') });
+    const f = e.target, typed = f.myschool.value.replace(/\s+/g, '');
+    if (typed && !/^[가-힣A-Za-z0-9·]{2,}$/.test(typed)) { $('#school-said').textContent = '학교 이름만 적어 주세요. (예: ○○중학교)'; f.myschool.focus(); return; }
+    const school = typed === mySchool() ? '' : typed, changed = school !== (S.set.school || '');
+    await saveSet({ name: f.myname.value.replace(/\s+/g, ''), ...(changed && { school, newSchool: true }) });
     render();
-    $('#myname').value = S.set.name;
-    $('#name-said').textContent = S.set.name ? `저장했습니다. ‘${S.set.name}’ 선생님 일정으로 봅니다.` : '이름을 지웠습니다. 모두 보여 줍니다.';
+    f.myschool.value = f.myschool.defaultValue = school || mySchool(); f.myname.value = S.set.name;
+    $('#school-said').textContent = schoolSaid();
+    if (changed) applySchool();
+    $('#name-said').textContent = S.set.name ? `저장했습니다. ‘${S.set.name}’ 선생님 일정으로 봅니다.` : '저장했습니다. 이름이 없어 모두 보여 줍니다.';
     return;
   }
   e.preventDefault();
@@ -492,7 +509,7 @@ const outside = e => { const r = $('#dlg').getBoundingClientRect(); return e.tar
 $('#dlg').addEventListener('pointerdown', e => { downOutside = outside(e); });
 $('#dlg').addEventListener('click', e => {
   if (!downOutside || !outside(e)) return;
-  const typed = S.edit || ($('#myname') && $('#myname').value.trim() !== (S.set.name || ''));
+  const typed = S.edit || ($('#myname') && ($('#myname').value.trim() !== (S.set.name || '') || $('#myschool').value !== $('#myschool').defaultValue));
   if (!typed || confirm('적던 내용을 저장하지 않고 닫을까요?')) $('#dlg').close();
 });
 
