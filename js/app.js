@@ -248,14 +248,18 @@ const nameBox = () => `<section class="band"><h3><small>선택</small>우리 학
 
 /* ---------- 폴더 바로 열기 (선택) ---------- */
 const OPENER = 'helper/open-folder-setup.cmd';
-const openerBox = () => `<section class="band b3" id="opener"><h3><small>${S.set.opener ? '켜짐' : '선택'}</small>폴더 바로 열기</h3>
-  ${S.set.opener ? `<div class="reset"><p>저장 위치를 누르면 탐색기가 열립니다.</p><button data-act="opener-off">끄기</button></div>` : `
-  <p>웹사이트는 원래 내 PC의 폴더를 열 수 없어요. 이 파일을 한 번 실행하면 <b>저장할 폴더만</b> 열 수 있게 허락하는 거예요.</p>
-  <ol class="steps"><li><a href="${OPENER}" download="폴더 바로 열기.cmd">파일 받기</a></li><li>받은 파일을 더블클릭하고 <b>저장할 폴더</b> 고르기<small>예: 바탕 화면 › 공문 정리</small><small>내가 지정한 폴더: ‘${esc(S.dest?.name)}’</small></li><li><button data-act="opener-try">열어 보기</button></li></ol>
+// opener: true는 폴더만 열던 예전 파일, 2는 첨부까지 여는 파일
+const canRun = () => S.set.opener === 2;
+const openerBox = () => `<section class="band b3" id="opener"><h3><small>${canRun() ? '켜짐' : '선택'}</small>폴더·첨부 바로 열기</h3>
+  ${canRun() ? `<div class="reset"><p>폴더는 탐색기로, PDF·한글·엑셀은 윈도우 기본 프로그램으로 열립니다.</p><button data-act="opener-off">끄기</button></div>` : `
+  <p>${S.set.opener ? '<b>첨부파일도 열 수 있게 바뀌었어요. 파일을 다시 받아 실행해 주세요.</b>' : '웹사이트는 원래 내 PC의 폴더나 한글·엑셀을 열 수 없어요. 이 파일을 한 번 실행하면 <b>저장할 폴더 안의 공문만</b> 열 수 있게 허락하는 거예요.'}</p>
+  <ol class="steps"><li><a href="${OPENER}" download="공문 바로 열기.cmd">파일 받기</a></li><li>받은 파일을 더블클릭하고 <b>저장할 폴더</b> 고르기<small>예: 바탕 화면 › 공문 정리</small><small>내가 지정한 폴더: ‘${esc(S.dest?.name)}’</small></li><li><button data-act="opener-try">열어 보기</button></li></ol>
   ${S.opened ? '<p class="ask" role="status">탐색기가 열렸나요? <button class="primary" data-act="opener-yes">네</button> <button data-act="opener-no">아니요</button></p>' : ''}
   <p class="note">윈도우 경고는 개인이 만든 파일이라 나올 수 있어요. [추가 정보] → [실행]을 누르세요.</p>
-  <ul class="safe-list"><li>저장할 폴더를 여는 일만 해요</li><li>공문 내용을 읽거나 보내지 않아요</li><li>한 번 더 실행하면 지울 수 있어요</li></ul>`}</section>`;
-const launch = folder => { location.href = 'gongmun://open/' + encodeURIComponent(folder); };
+  <ul class="safe-list"><li>저장할 폴더 안의 공문만 열어요</li><li>공문 내용을 읽거나 보내지 않아요</li><li>한 번 더 실행하면 지울 수 있어요</li></ul>`}</section>`;
+const launch = (folder, file) => { location.href = file ? `gongmun://file/${encodeURIComponent(folder)}/${encodeURIComponent(file)}` : 'gongmun://open/' + encodeURIComponent(folder); };
+// PC 프로그램으로 여는 형식. helper/open-folder-setup.cmd의 목록과 같아야 한다
+const RUN = /\.(?:hwp|hwpx|hml|cell|show|xls|xlsx|csv|doc|docx|ppt|pptx|rtf|txt|pdf|html|htm|zip|png|jpg|jpeg|gif|bmp|webp|mp4|avi|mov|wmv|mp3|wav|m4a)$/i;
 
 const link = (url, icon, name, badge = '') => `<a href="${url}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${name}${badge}</a>`;
 const FOOTER = `<footer><p>경기도 지구과학 교사 <b>뀨짱</b>이 만들었어요</p><nav aria-label="만든 사람 링크">
@@ -294,7 +298,8 @@ function renderDoc() {
     <div class="wide"><button class="primary">저장</button> <button type="button" data-act="cancel-edit">취소</button>${i.id ? ` <button type="button" data-act="del-item" data-id="${esc(i.id)}">삭제</button>` : ''}</div></form>`;
   const pos = D.scrollTop;
   D.innerHTML = `<div class="dlg-head"><h2>${esc(d.title)}</h2><button data-act="close" aria-label="닫기">닫기</button></div>
-    <ul class="files">${d.files.map(f => `<li><button data-act="file" data-id="${esc(d.id)}" data-v="${esc(f.name)}">${PAGE}<span>${esc(f.name)}</span><b>${VIEW[extOf(f.name)] ? '열기' : '내려받기'}</b></button></li>`).join('')}</ul>
+    <ul class="files">${d.files.map(f => `<li><button data-act="file" data-id="${esc(d.id)}" data-v="${esc(f.name)}">${PAGE}<span>${esc(f.name)}</span><b>${VIEW[extOf(f.name)] || (canRun() && RUN.test(f.name)) ? '열기' : '내려받기'}</b></button></li>`).join('')}</ul>
+    ${!canRun() && d.files.some(f => !VIEW[extOf(f.name)] && RUN.test(f.name)) ? '<p class="note runhint">한글·엑셀도 내려받지 않고 바로 열 수 있어요. <button class="link" data-act="opener-show">켜는 방법</button></p>' : ''}
     <button class="where" data-act="open" data-id="${esc(d.id)}">${FOLDER}<span><small>저장된 위치</small>저장할 폴더 ‘${esc(S.dest?.name || '')}’ › ${esc(d.folder)}</span><b>${S.set.opener ? '폴더 열기' : '폴더 열기 켜기'}</b></button>
     <h3>할 일과 일정</h3>
     ${d.missing.length && !d.checked ? `<p class="hint">${esc(d.missing.join(', '))}을 찾지 못했습니다. 공문을 보고 추가하세요. <button data-act="checked">확인했음</button></p>` : ''}
@@ -392,11 +397,17 @@ const acts = {
   reset: () => reset(),
   // 켠 사람은 탐색기로, 아닌 사람은 켜는 방법으로 안내한다
   open: t => { if (S.set.opener) return launch(docOf(t.dataset.id).folder); settings(); $('#opener').scrollIntoView(); },
+  'opener-show': () => { settings(); $('#opener').scrollIntoView(); },
   'opener-try': () => { launch(''); S.opened = true; settings(); $('#opener').scrollIntoView(); },
-  'opener-yes': async () => { S.opened = false; await saveSet({ opener: true }); render(); settings(); $('#opener').scrollIntoView(); },
+  'opener-yes': async () => { S.opened = false; await saveSet({ opener: 2 }); render(); settings(); $('#opener').scrollIntoView(); },
   'opener-no': () => { S.opened = false; settings(); $('#opener').scrollIntoView(); $('#opener .steps').insertAdjacentHTML('afterend', '<p class="hint" role="status">받은 파일을 더블클릭했는지 확인하세요. 윈도우 경고가 나오면 [추가 정보] → [실행]을 누릅니다. 학교 PC가 막으면 이 기능만 쓸 수 없습니다.</p>'); },
-  'opener-off': async () => { await saveSet({ opener: false }); render(); settings(); say('폴더 바로 열기를 껐습니다. PC에서도 지우려면 받은 파일을 다시 실행하세요.'); },
-  file: t => openFile(docOf(t.dataset.id), t.dataset.v),
+  'opener-off': async () => { await saveSet({ opener: false }); render(); settings(); say('바로 열기를 껐습니다. PC에서도 지우려면 받은 파일을 다시 실행하세요.'); },
+  file: t => {
+    const d = docOf(t.dataset.id), n = t.dataset.v;
+    // 켜 두었으면 PDF까지 모두 윈도우 기본 프로그램으로 연다. 크롬은 2,048자가 넘는 주소를 넘기지 못한다
+    if (canRun() && RUN.test(n) && encodeURIComponent(d.folder + n).length < 1950) return launch(d.folder, n);
+    return openFile(d, n);
+  },
   month: t => { const [y, m] = S.month.split('-').map(Number); S.month = new Date(Date.UTC(y, m - 1 + +t.dataset.v, 1)).toISOString().slice(0, 7); render(); },
   day: t => { S.day = S.day === t.dataset.v ? '' : t.dataset.v; render(); if (PANES.matches) $('#list').scrollTop = 0; else if (S.day) $('#list').scrollIntoView({ block: 'start' }); },
   'toggle-old': () => { S.showOld = !S.showOld; render(); },

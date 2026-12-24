@@ -3,9 +3,10 @@ set "GM_SELF=%~f0"
 powershell -NoProfile -STA -Command "$t=[IO.File]::ReadAllText($env:GM_SELF,[Text.Encoding]::UTF8); iex ($t -split '#PS_BEGIN')[-1]"
 exit /b
 #PS_BEGIN
-# 공문 정리함 - 폴더 바로 열기
-# 하는 일: 저장할 폴더의 위치를 기억하고, 공문 정리함에서 누른 공문 폴더를 탐색기로 연다.
-# 하지 않는 일: 인터넷 연결, 파일 읽기·수정·실행. 관리자 권한도 필요 없다.
+# 공문 정리함 - 폴더·첨부 바로 열기
+# 하는 일: 저장할 폴더의 위치를 기억하고, 공문 정리함에서 누른 공문 폴더와 문서를 PC에서 연다.
+#          문서는 더블클릭한 것처럼 원래 쓰던 프로그램(한글, 엑셀 등)으로 열린다.
+# 하지 않는 일: 인터넷 연결, 문서 내용 읽기·수정, 실행 파일(exe, bat 등) 열기. 관리자 권한도 필요 없다.
 Add-Type -AssemblyName System.Windows.Forms
 $ErrorActionPreference = 'Stop'
 $title = '공문 정리함'
@@ -15,7 +16,7 @@ function Show-Note($text, $buttons = 'OK') { [System.Windows.Forms.MessageBox]::
 try {
   # 이미 켜져 있으면 지울 수 있게 묻는다
   if (Test-Path $key) {
-    $a = Show-Note "이미 켜져 있습니다.`n`n[예] 폴더 다시 고르기`n[아니요] 이 기능 지우기" 'YesNoCancel'
+    $a = Show-Note "이미 켜져 있습니다.`n`n[예] 새로 켜기 (폴더 다시 고르기)`n[아니요] 이 기능 지우기" 'YesNoCancel'
     if ($a -eq 'Cancel') { return }
     if ($a -eq 'No') {
       Remove-Item -LiteralPath $key -Recurse -Force
@@ -35,16 +36,22 @@ try {
   $open = @'
 param([string]$Url)
 try {
-  # 저장할 폴더와 그 바로 안의 폴더만 연다
-  if (-not ($Url -match '^gongmun://open/([^/?#]*)/?$')) { exit 1 }
-  $name = [Uri]::UnescapeDataString($Matches[1])
-  if ($name.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0 -or $name -match '^\.+$') { exit 1 }
+  # 저장할 폴더, 그 바로 안의 공문 폴더, 공문 폴더 안의 문서 파일만 연다
+  if (-not ($Url -match '^gongmun://(?:open/([^/?#]*)/?|file/([^/?#]+)/([^/?#]+))$')) { exit 1 }
+  $isFile = [bool]$Matches[3]
+  $names = @(if ($isFile) { $Matches[2], $Matches[3] } elseif ($Matches[1]) { $Matches[1] }) | ForEach-Object { [Uri]::UnescapeDataString($_) }
+  foreach ($n in $names) { if ($n.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0 -or $n -match '^\.+$|[. ]$') { exit 1 } }
   $path = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'root.txt'), [Text.Encoding]::UTF8).Trim()
-  if ($name) {
-    $sub = Join-Path $path $name
-    if (Test-Path -LiteralPath $sub -PathType Container) { $path = $sub }
+  $sub = if ($names) { Join-Path $path @($names)[0] }
+  if ($sub -and (Test-Path -LiteralPath $sub -PathType Container)) {
+    $path = $sub
+    if ($isFile) {
+      # 실행 파일은 열지 않는다. 문서가 아니거나 없으면 공문 폴더를 연다
+      $file = Join-Path $sub @($names)[1]
+      if ($file -match '\.(?:hwp|hwpx|hml|cell|show|xls|xlsx|csv|doc|docx|ppt|pptx|rtf|txt|pdf|html|htm|zip|png|jpg|jpeg|gif|bmp|webp|mp4|avi|mov|wmv|mp3|wav|m4a)$' -and (Test-Path -LiteralPath $file -PathType Leaf)) { $path = $file }
+    }
   }
-  if (Test-Path -LiteralPath $path -PathType Container) { Invoke-Item -LiteralPath $path }
+  if (Test-Path -LiteralPath $path) { Invoke-Item -LiteralPath $path }
 } catch { exit 1 }
 '@
   $ps1 = Join-Path $app 'open.ps1'
