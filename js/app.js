@@ -284,16 +284,6 @@ const launch = (folder, file) => { location.href = file ? `gongmun://file/${enco
 // PC 프로그램으로 여는 형식. helper/open-folder-setup.cmd의 목록과 같아야 한다
 const RUN = /\.(?:hwp|hwpx|hml|cell|show|xls|xlsx|csv|doc|docx|ppt|pptx|rtf|txt|pdf|html|htm|zip|png|jpg|jpeg|gif|bmp|webp|mp4|avi|mov|wmv|mp3|wav|m4a)$/i;
 
-/* ---------- 앱으로 설치 ---------- */
-// 크롬·엣지는 설치한 앱의 폴더 허용을 계속 기억한다
-let installer = null;
-const isApp = () => matchMedia('(display-mode: standalone)').matches;
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; if (!$('#dlg').open) render(); });
-addEventListener('appinstalled', () => { installer = null; render(); say('설치했습니다. 이제 바탕 화면이나 시작 메뉴의 ‘공문 정리함’으로 여세요.'); });
-const appBox = () => `<section class="band" id="app"><h3><small>${isApp() ? '켜짐' : '추천'}</small>앱으로 설치</h3>
-  ${isApp() ? '<p>앱으로 쓰고 있어서 폴더 연결이 계속 유지됩니다.</p>' : `<div class="reset"><p>폴더를 한 번만 허용하면 껐다 켜도 연결이 유지돼요.</p>${installer ? '<button class="primary" data-act="install">설치</button>' : ''}</div>
-  ${installer ? '' : '<p class="note">주소창 오른쪽의 설치 아이콘을 누르세요. 이미 설치했다면 바탕 화면이나 시작 메뉴의 ‘공문 정리함’으로 여세요.</p>'}`}</section>`;
-
 const link = (url, icon, name, badge = '') => `<a href="${url}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${name}${badge}</a>`;
 const FOOTER = `<footer><p>경기도 지구과학 교사 <b>뀨짱</b>이 만들었어요</p><nav aria-label="만든 사람 링크">
   ${link('https://open.kakao.com/o/s7hVU65h', '<path d="M12 3C6.5 3 2 6.6 2 11c0 2.8 1.8 5.3 4.6 6.7L5.6 21.5l4.2-2.7c.7.1 1.5.2 2.2.2 5.5 0 10-3.6 10-8s-4.5-8-10-8z" fill="#fae100" stroke="#3b1e1e" stroke-width="1"/>', '문의하기')}
@@ -311,7 +301,7 @@ function render() {
   const need = !S.ready || (S.src && !S.srcReady);
   const y = scrollY, top = $('#list')?.scrollTop || 0;
   document.body.classList.toggle('panes', S.tab === 'todo' && S.data.docs.length > 0);
-  m.innerHTML = (need ? `<div class="banner"><span>폴더 연결을 허용해 주세요. 이때 <b>‘방문할 때마다 허용’</b>을 고르면 다음부터 묻지 않습니다.</span><button class="primary" data-act="reconnect">폴더 연결</button></div>` : installer && !S.set.noInstall ? '<div class="banner"><span><b>앱으로 설치</b>하면 폴더 연결이 끊기지 않아요. 바탕 화면에서 바로 열 수도 있어요.</span><button class="primary" data-act="install">설치</button><button data-act="no-install">괜찮아요</button></div>' : '') +
+  m.innerHTML = (need ? `<div class="banner"><span>폴더 연결을 허용해 주세요. 이때 <b>‘방문할 때마다 허용’</b>을 고르면 다음부터 묻지 않습니다.</span><button class="primary" data-act="reconnect">폴더 연결</button></div>` : '') +
     (S.tab === 'todo' ? todoView() : docsView() + othersBox());
   scrollTo(0, y);
   if ($('#list')) $('#list').scrollTop = top;
@@ -354,7 +344,6 @@ function settings() {
   $('#dlg').innerHTML = `<div class="dlg-head"><h2>설정</h2><button data-act="close">닫기</button></div>
     <section class="band b1"><h3><i>1단계</i>폴더 정하기</h3>${folderBox(false)}</section>
     <section class="band b2" id="guide"><h3><i>2단계</i>K-에듀파인에서 공문 내려받기</h3>${guideBox()}</section>
-    ${appBox()}
     ${nameBox()}
     ${S.dest ? openerBox() : ''}
     <section class="band"><h3>처음부터 다시 설정</h3>
@@ -431,8 +420,6 @@ const acts = {
   reset: () => reset(),
   // 켠 사람은 탐색기로, 아닌 사람은 켜는 방법으로 안내한다
   open: t => { if (S.set.opener) return launch(docOf(t.dataset.id).folder); settings(); $('#opener').scrollIntoView(); },
-  install: async () => { const p = installer; installer = null; $('#dlg').close(); await p?.prompt(); render(); },
-  'no-install': async () => { await saveSet({ noInstall: true }); render(); },
   'opener-show': () => { settings(); $('#opener').scrollIntoView(); },
   'opener-try': () => { launch(''); S.opened = true; settings(); $('#opener').scrollIntoView(); },
   'opener-yes': async () => { S.opened = false; await saveSet({ opener: 2 }); render(); settings(); $('#opener').scrollIntoView(); },
