@@ -60,5 +60,5 @@ try {
   Set-ItemProperty -LiteralPath $key -Name '(default)' -Value 'URL:Gongmun Folder Opener'
   Set-ItemProperty -LiteralPath $key -Name 'URL Protocol' -Value ''
   Set-ItemProperty -LiteralPath "$key\shell\open\command" -Name '(default)' -Value ('powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "' + $ps1 + '" "%1"')
-  Show-Note '켰습니다. 공문 정리함에서 [열어 보기]를 누르세요.' | Out-Null
+  Show-Note "켰습니다. 이제 공문 폴더와 첨부파일(PDF, 한글, 엑셀 등)을 바로 열 수 있습니다.`n`n공문 정리함으로 돌아가 [열어 보기]를 누르세요." | Out-Null
 } catch { Show-Note ("켜지 못했습니다.`n" + $_.Exception.Message) | Out-Null }

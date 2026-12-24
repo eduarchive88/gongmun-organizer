@@ -238,10 +238,11 @@ const guideBox = () => `<ol class="guide">
   <li><p><b>가져올 폴더</b> 고르고 확인</p><div class="mock" aria-hidden="true"><div class="bar"><span>폴더 찾아보기</span></div><div class="lines"><span class="ic">${FOLDER}바탕 화면</span><span class="ic sel">${FOLDER}예: 받은 공문</span></div></div>${S.src ? `<small>내가 지정한 폴더: ‘${esc(S.src.name)}’</small>` : ''}</li>
 </ol><p class="note">저장한 뒤 이 화면으로 돌아오면 자동으로 정리됩니다. PDF로 받아야 기한과 출장을 찾을 수 있습니다.</p>`;
 
-// 접수번호 '○○고등학교-123'에서 가장 많이 나온 학교
-const mySchool = () => { const n = {}; for (const d of S.data.docs) { const k = d.recvNo?.match(/^(.+(?:학교|유치원))-\d+$/)?.[1]; if (k) n[k] = (n[k] || 0) + 1; } return Object.keys(n).sort((a, b) => n[b] - n[a])[0] || ''; };
+// 가장 최근에 받은 공문의 접수번호 '○○고등학교-123'에서 읽는다. 학교를 옮기면 새 학교 공문부터 바뀐다
+const mySchool = () => S.data.docs.map(d => [d.received || d.addedAt?.slice(0, 10) || '', d.recvNo?.match(/^(.+(?:학교|유치원))-\d+$/)?.[1]]).filter(x => x[1]).sort((a, b) => b[0].localeCompare(a[0]))[0]?.[1] || '';
 const nameBox = () => `<section class="band"><h3><small>선택</small>우리 학교·내 이름</h3>
-  <p>우리 학교: <b>${esc(mySchool() || '공문을 정리하면 자동으로 찾아요')}</b>${mySchool() ? ' <small>받은 공문에서 자동으로 찾았어요</small>' : ''}</p>
+  <p>우리 학교: <b>${esc(mySchool() || '공문을 정리하면 자동으로 찾아요')}</b></p>
+  <p class="note">가장 최근에 받은 공문의 접수번호(예: ○○고등학교-123)에서 읽어요. 학교를 옮기면 새 학교 공문을 정리할 때 저절로 바뀌어요.</p>
   <p>이름을 넣으면 강사 명단 같은 표에서 내 일정만 보여 줍니다.</p>
   <form class="myname"><label for="myname">이름</label><input id="myname" name="myname" value="${esc(S.set.name || '')}" placeholder="예: 홍길동" autocomplete="off" maxlength="20"><button class="primary">저장</button></form>
   <p class="note" id="name-said" role="status">${S.set.name ? `‘${esc(S.set.name)}’ 선생님 일정으로 보고 있습니다.` : '이름은 이 PC에만 저장됩니다.'}</p></section>`;
@@ -251,11 +252,14 @@ const OPENER = 'helper/open-folder-setup.cmd';
 // opener: true는 폴더만 열던 예전 파일, 2는 첨부까지 여는 파일
 const canRun = () => S.set.opener === 2;
 const openerBox = () => `<section class="band b3" id="opener"><h3><small>${canRun() ? '켜짐' : '선택'}</small>폴더·첨부 바로 열기</h3>
-  ${canRun() ? `<div class="reset"><p>폴더는 탐색기로, PDF·한글·엑셀은 윈도우 기본 프로그램으로 열립니다.</p><button data-act="opener-off">끄기</button></div>` : `
-  <p>${S.set.opener ? '<b>첨부파일도 열 수 있게 바뀌었어요. 파일을 다시 받아 실행해 주세요.</b>' : '웹사이트는 원래 내 PC의 폴더나 한글·엑셀을 열 수 없어요. 이 파일을 한 번 실행하면 <b>저장할 폴더 안의 공문만</b> 열 수 있게 허락하는 거예요.'}</p>
-  <ol class="steps"><li><a href="${OPENER}" download="공문 바로 열기.cmd">파일 받기</a></li><li>받은 파일을 더블클릭하고 <b>저장할 폴더</b> 고르기<small>예: 바탕 화면 › 공문 정리</small><small>내가 지정한 폴더: ‘${esc(S.dest?.name)}’</small></li><li><button data-act="opener-try">열어 보기</button></li></ol>
+  ${canRun() ? `<div class="reset"><p>폴더는 탐색기로, 첨부파일은 내 PC에서 쓰던 프로그램으로 열립니다.</p><button data-act="opener-off">끄기</button></div>` : `
+  ${S.set.opener ? '<p><b>첨부파일도 열 수 있게 바뀌었어요. 파일을 다시 받아 실행해 주세요.</b></p>' : ''}
+  <p>한 번만 설치하면 <b>두 가지가 함께</b> 켜져요.</p>
+  <ul class="gets"><li>${FOLDER}<span><b>폴더 열기</b>공문 폴더가 탐색기로 열려요</span></li><li>${PAGE}<span><b>첨부파일 열기</b>PDF·한글·엑셀이 내 PC에서 쓰던 프로그램으로 열려요</span></li></ul>
+  <ol class="steps"><li><a href="${OPENER}" download="공문 바로 열기.cmd">파일 받기</a></li><li>받은 파일을 더블클릭하고 <b>저장할 폴더</b> 고르기<small>예: 바탕 화면 › 공문 정리</small><small>내가 지정한 폴더: ‘${esc(S.dest?.name)}’</small></li><li><button data-act="opener-try">열어 보기</button><small>탐색기가 열리면 성공! 첨부파일 열기도 함께 켜집니다.</small></li></ol>
   ${S.opened ? '<p class="ask" role="status">탐색기가 열렸나요? <button class="primary" data-act="opener-yes">네</button> <button data-act="opener-no">아니요</button></p>' : ''}
-  <p class="note">윈도우 경고는 개인이 만든 파일이라 나올 수 있어요. [추가 정보] → [실행]을 누르세요.</p>
+  <p class="note">윈도우 경고가 나오면 [추가 정보] → [실행]을 누르세요. 개인이 만든 파일이라 나옵니다.<br>브라우저가 열어도 되는지 물으면 ‘항상 허용’에 체크하고 여세요.</p>
+  <p class="note">설치하지 않아도 정리와 할 일은 그대로 쓸 수 있어요. 그때는 PDF가 인터넷 창에서 열리고, 한글·엑셀은 내려받기가 돼요.</p>
   <ul class="safe-list"><li>저장할 폴더 안의 공문만 열어요</li><li>공문 내용을 읽거나 보내지 않아요</li><li>한 번 더 실행하면 지울 수 있어요</li></ul>`}</section>`;
 const launch = (folder, file) => { location.href = file ? `gongmun://file/${encodeURIComponent(folder)}/${encodeURIComponent(file)}` : 'gongmun://open/' + encodeURIComponent(folder); };
 // PC 프로그램으로 여는 형식. helper/open-folder-setup.cmd의 목록과 같아야 한다
@@ -299,8 +303,8 @@ function renderDoc() {
   const pos = D.scrollTop;
   D.innerHTML = `<div class="dlg-head"><h2>${esc(d.title)}</h2><button data-act="close" aria-label="닫기">닫기</button></div>
     <ul class="files">${d.files.map(f => `<li><button data-act="file" data-id="${esc(d.id)}" data-v="${esc(f.name)}">${PAGE}<span>${esc(f.name)}</span><b>${VIEW[extOf(f.name)] || (canRun() && RUN.test(f.name)) ? '열기' : '내려받기'}</b></button></li>`).join('')}</ul>
-    ${!canRun() && d.files.some(f => !VIEW[extOf(f.name)] && RUN.test(f.name)) ? '<p class="note runhint">한글·엑셀도 내려받지 않고 바로 열 수 있어요. <button class="link" data-act="opener-show">켜는 방법</button></p>' : ''}
-    <button class="where" data-act="open" data-id="${esc(d.id)}">${FOLDER}<span><small>저장된 위치</small>저장할 폴더 ‘${esc(S.dest?.name || '')}’ › ${esc(d.folder)}</span><b>${S.set.opener ? '폴더 열기' : '폴더 열기 켜기'}</b></button>
+    ${!canRun() && d.files.some(f => RUN.test(f.name)) ? '<p class="note runhint">PDF·한글·엑셀을 내 PC 프로그램으로 바로 열 수 있어요. <button class="link" data-act="opener-show">켜는 방법</button></p>' : ''}
+    <button class="where" data-act="open" data-id="${esc(d.id)}">${FOLDER}<span><small>저장된 위치</small>저장할 폴더 ‘${esc(S.dest?.name || '')}’ › ${esc(d.folder)}</span><b>${S.set.opener ? '폴더 열기' : '바로 열기 켜기'}</b></button>
     <h3>할 일과 일정</h3>
     ${d.missing.length && !d.checked ? `<p class="hint">${esc(d.missing.join(', '))}을 찾지 못했습니다. 공문을 보고 추가하세요. <button data-act="checked">확인했음</button></p>` : ''}
     ${d.status !== 'ok' && !d.checked ? `<p class="hint">${d.status === 'nobody' ? '본문 파일이 없습니다.' : '본문 글자를 읽지 못했습니다(스캔본이거나 잠긴 파일).'} <button data-act="checked">확인했음</button></p>` : ''}
