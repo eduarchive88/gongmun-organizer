@@ -268,10 +268,10 @@ const nameBox = () => `<section class="band"><h3><small>선택</small>우리 학
 
 /* ---------- 폴더 바로 열기 (선택) ---------- */
 const OPENER = 'helper/open-folder-setup.cmd';
-// opener: true는 폴더만 열던 예전 파일, 2는 첨부까지 여는 파일
-const canRun = () => S.set.opener === 2;
+// opener: true는 폴더만 열던 예전 파일, 2는 첨부까지, 3은 창이 번쩍이지 않는 파일
+const canRun = () => S.set.opener >= 2;
 const openerBox = () => `<section class="band b3" id="opener"><h3><small>${canRun() ? '켜짐' : '선택'}</small>폴더·첨부 바로 열기</h3>
-  ${canRun() ? `<div class="reset"><p>폴더는 탐색기로, 첨부파일은 내 PC에서 쓰던 프로그램으로 열립니다.</p><button data-act="opener-off">끄기</button></div>` : `
+  ${canRun() ? `<div class="reset"><p>폴더는 탐색기로, 첨부파일은 내 PC에서 쓰던 프로그램으로 열립니다.</p><button data-act="opener-off">끄기</button></div>${S.set.opener === 2 ? `<p class="note">열 때 파란 창이 잠깐 보이나요? <a href="${OPENER}" download="공문 바로 열기.cmd" data-act="opener-new">새 파일을 받아</a> 더블클릭하고 [예]를 누르면 사라져요.</p>` : ''}` : `
   ${S.set.opener ? '<p><b>첨부파일도 열 수 있게 바뀌었어요. 파일을 다시 받아 실행해 주세요.</b></p>' : ''}
   <p>한 번만 설치하면 <b>두 가지가 함께</b> 켜져요.</p>
   <ul class="gets"><li>${FOLDER}<span><b>폴더 열기</b>공문 폴더가 탐색기로 열려요</span></li><li>${PAGE}<span><b>첨부파일 열기</b>PDF·한글·엑셀이 내 PC에서 쓰던 프로그램으로 열려요</span></li></ul>
@@ -435,9 +435,10 @@ const acts = {
     await p.prompt();
     if ((await p.userChoice)?.outcome === 'dismissed') appSaid('설치하지 않았습니다. 다시 하려면 새로고침한 뒤 누르세요.');
   },
+  'opener-new': () => saveSet({ opener: 3 }),
   'opener-show': () => { settings(); $('#opener').scrollIntoView(); },
   'opener-try': () => { launch(''); S.opened = true; settings(); $('#opener').scrollIntoView(); },
-  'opener-yes': async () => { S.opened = false; await saveSet({ opener: 2 }); render(); settings(); $('#opener').scrollIntoView(); },
+  'opener-yes': async () => { S.opened = false; await saveSet({ opener: 3 }); render(); settings(); $('#opener').scrollIntoView(); },
   'opener-no': () => { S.opened = false; settings(); $('#opener').scrollIntoView(); $('#opener .steps').insertAdjacentHTML('afterend', '<p class="hint" role="status">받은 파일을 더블클릭했는지 확인하세요. 윈도우 경고가 나오면 [추가 정보] → [실행]을 누릅니다. 학교 PC가 막으면 이 기능만 쓸 수 없습니다.</p>'); },
   'opener-off': async () => { await saveSet({ opener: false }); render(); settings(); say('바로 열기를 껐습니다. PC에서도 지우려면 받은 파일을 다시 실행하세요.'); },
   file: t => {
